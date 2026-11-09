@@ -5,6 +5,7 @@ go 1.27.4
 replace (
 	unikraft.com/x/compress => ../../compress
 	unikraft.com/x/image-spec => ../../image-spec
+	unikraft.com/x/mergefs => ../../mergefs
 )
 
 require (
@@ -38,6 +39,7 @@ require (
 	github.com/go-logr/logr v1.4.4 // indirect
 	github.com/go-logr/stdr v1.2.2 // indirect
 	github.com/gofrs/flock v0.13.2 // indirect
+	github.com/google/uuid v1.6.0 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
@@ -47,6 +49,7 @@ require (
 	github.com/opencontainers/go-digest v1.0.0 // indirect
 	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/sirupsen/logrus v1.10.2 // indirect
+	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/otelhttp v0.71.0 // indirect
@@ -61,5 +64,6 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	gotest.tools/v3 v3.5.2 // indirect
 	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860 // indirect
-	unikraft.com/x/io v0.0.0-20261013095502-1607ff4bc624 // indirect
+	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1 // indirect
+	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334 // indirect
 )

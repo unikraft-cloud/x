@@ -535,7 +535,7 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 		if err != nil {
 			return fmt.Errorf("resolving rootfs image %q: %w", opts.Rootfs.Path, err)
 		}
-		loaded, err = access.LoadAll(ctx, res, platforms.Any(opts.Platform...))
+		loaded, err = loadUnikraft(ctx, access, res, platforms.Any(opts.Platform...))
 		switch {
 		case errors.Is(err, imagespec.ErrNoRuntime) || errors.Is(err, errdefs.ErrNotFound):
 			if uri.Scheme == schemes.OCI {
@@ -543,7 +543,7 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 				return nil
 			}
 			// Either a Unikraft image without these platforms, or a regular image.
-			if others, lerr := access.LoadAll(ctx, res, imagespec.Platforms()); lerr == nil {
+			if others, lerr := loadUnikraft(ctx, access, res, imagespec.Platforms(imagespec.RuntimeKindUnikraft)); lerr == nil {
 				for _, img := range others {
 					_ = img.Close()
 				}
@@ -701,6 +701,27 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 		))
 	}
 
+	return imgs, nil
+}
+
+// loadUnikraft loads the Unikraft images of res for platform, and leaves out
+// the regular images, which BuildKit flattens instead of taking the rootfs
+// that a load converts. With none left, it fails with ErrNoRuntime.
+func loadUnikraft(ctx context.Context, access *imagespec.Accessor, res imagespec.Resolved, platform platforms.MatchComparer) ([]*imagespec.Image, error) {
+	imgs, err := access.LoadAll(ctx, res, platform)
+	if err != nil {
+		return nil, err
+	}
+	imgs = slices.DeleteFunc(imgs, func(img *imagespec.Image) bool {
+		if img.Runtime != imagespec.RuntimeKindDocker {
+			return false
+		}
+		_ = img.Close()
+		return true
+	})
+	if len(imgs) == 0 {
+		return nil, imagespec.ErrNoRuntime
+	}
 	return imgs, nil
 }
 

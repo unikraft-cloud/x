@@ -255,7 +255,9 @@ func (accessor *Accessor) pin(ctx context.Context, res Resolved) (Resolved, erro
 // Save stores img at dest under one index, and returns dest pinned to that
 // index, so that Load reads back exactly what was saved. A layout or archive
 // lists it under the tag of dest, or latest. An archive is written anew, so a
-// tag is refused if that would drop other images the archive lists.
+// tag is refused if that would drop other images the archive lists. Save
+// writes only the config fields that [ocispec.Image] defines; [Accessor.Copy]
+// keeps an image as it is.
 func (accessor *Accessor) Save(ctx context.Context, dest *Location, img ...*Image) (Resolved, error) {
 	switch dest.Scheme {
 	case schemes.OCI:

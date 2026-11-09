@@ -16,19 +16,33 @@ import (
 	"path/filepath"
 
 	"github.com/containerd/containerd/v2/core/content"
-	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/platforms"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/errgroup"
+
+	"unikraft.com/x/mergefs"
 )
 
 // LoadOpt is an option of a load.
 type LoadOpt func(*loadOptions)
 
-type loadOptions struct{}
+type loadOptions struct {
+	rootfsDir   string
+	rootfsWrite RootfsWriter
+	mergeOpts   []mergefs.Option
+}
+
+func newLoadOptions(opts []LoadOpt) loadOptions {
+	var o loadOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
 
 func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
-	mfsts, err := ManifestDescriptors(ctx, store, desc, ignoringOSFeatures(platform))
+	o := newLoadOptions(opts)
+	mfsts, err := runtimeManifests(ctx, store, desc, platform)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
 	}
@@ -36,7 +50,7 @@ func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descr
 	if err != nil {
 		return nil, err
 	}
-	img, err := loadCtrdImageMfst(ctx, store, desc, mfsts[0])
+	img, err := loadCtrdImageMfst(ctx, store, desc, mfsts[0], o)
 	if err != nil {
 		return nil, err
 	}
@@ -45,7 +59,8 @@ func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descr
 }
 
 func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
-	mfsts, err := ManifestDescriptors(ctx, store, desc, ignoringOSFeatures(platform))
+	o := newLoadOptions(opts)
+	mfsts, err := runtimeManifests(ctx, store, desc, platform)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
 	}
@@ -60,7 +75,7 @@ func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.De
 	eg, ctx := errgroup.WithContext(ctx)
 	for i, mfst := range mfsts {
 		eg.Go(func() error {
-			img, err := loadCtrdImageMfst(ctx, store, desc, mfst)
+			img, err := loadCtrdImageMfst(ctx, store, desc, mfst, o)
 			if err != nil {
 				return fmt.Errorf("failed to load image manifest: %w", err)
 			}
@@ -70,15 +85,52 @@ func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.De
 		})
 	}
 	if err := eg.Wait(); err != nil {
+		for _, img := range imgs {
+			if img != nil {
+				_ = img.Close()
+			}
+		}
 		return nil, err
 	}
 
 	return imgs, nil
 }
 
-// loadCtrdImageMfst loads the image whose manifest is desc, recording root as
-// what it was loaded from.
-func loadCtrdImageMfst(ctx context.Context, store content.Provider, root ocispec.Descriptor, desc ocispec.Descriptor) (*Image, error) {
+// runtimeManifests returns the manifests of desc for platform, and of the
+// linux platforms whose images the Docker runtime runs on it, those of the
+// Unikraft runtime first. It leaves out a Docker image of an architecture that
+// a Unikraft image has.
+func runtimeManifests(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]ocispec.Descriptor, error) {
+	if platform == nil {
+		platform = platforms.All
+	}
+	mfsts, err := ManifestDescriptors(ctx, store, desc, ignoringOSFeatures(unikraftFirst{platform}))
+	if err != nil {
+		return nil, err
+	}
+
+	unikraft := map[string]bool{}
+	var out []ocispec.Descriptor
+	for _, mfst := range mfsts {
+		config, err := ManifestConfig(ctx, store, mfst)
+		if err != nil {
+			return nil, err
+		}
+		kind, _ := RuntimeOf(config.Platform)
+		arch, _ := NormalizeArch(config.Architecture)
+		switch {
+		case kind == RuntimeKindUnikraft:
+			unikraft[arch] = true
+		case kind == RuntimeKindDocker && unikraft[arch]:
+			continue
+		}
+		out = append(out, mfst)
+	}
+	return out, nil
+}
+
+// loadCtrdImageMfst loads the image whose manifest is desc, and records root as its source.
+func loadCtrdImageMfst(ctx context.Context, store content.Provider, root ocispec.Descriptor, desc ocispec.Descriptor, opts loadOptions) (*Image, error) {
 	mfst, err := readManifest(ctx, store, desc)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read image manifest: %w", err)
@@ -98,37 +150,38 @@ func loadCtrdImageMfst(ctx context.Context, store content.Provider, root ocispec
 		return nil, fmt.Errorf("failed to unmarshal image config blob: %w", err)
 	}
 	img.Image = &config
-	if _, ok := runtimeOf(config.OS); !ok {
+	kind, ok := RuntimeOf(config.Platform)
+	if !ok {
 		return nil, fmt.Errorf("image %s is for OS %q: %w", desc.Digest, config.OS, ErrNoRuntime)
+	}
+	if err := kind.ValidateManifest(mfst); err != nil {
+		return nil, fmt.Errorf("image %s is for the %s runtime, but %w: %w", desc.Digest, kind, err, ErrNoRuntime)
+	}
+	img.Runtime = kind
+
+	if kind == RuntimeKindDocker {
+		arch, ok := baseArch(config.Platform)
+		if !ok {
+			return nil, fmt.Errorf("image %s is for %s, which no Unikraft platform runs: %w", desc.Digest, platforms.Format(config.Platform), ErrNoRuntime)
+		}
+		config.Platform = ocispec.Platform{OS: PlatformKraftcloud, Architecture: arch}
+		img.Initrd = newRootfsFile(store, mfst.Layers, opts)
+		return img, nil
 	}
 
 	for _, layer := range mfst.Layers {
-		part := true
-		switch layer.MediaType {
-		// Classic OCI layer (old-style image layer).
-		case ocispec.MediaTypeImageLayer, images.MediaTypeDockerSchema2Layer:
-			part = false
-			if p := layer.Annotations[AnnotationKernelPath]; p != "" {
-				img.Kernel = NewContentStoreFile(store, layer, p)
-				part = true
-			}
-			if p := layer.Annotations[AnnotationKernelDbgPath]; p != "" {
-				img.KernelDebug = NewContentStoreFile(store, layer, p)
-				part = true
-			}
-			if p := layer.Annotations[AnnotationKernelInitrdPath]; p != "" {
-				img.Initrd = NewContentStoreFile(store, layer, p)
-				part = true
-			}
-
-		case MediaTypeRom:
+		if layer.MediaType == MediaTypeRom {
 			img.Roms = append(img.Roms, NewContentStoreFile(store, layer, ""))
-
-		default:
-			part = false
+			continue
 		}
-		if !part {
-			return nil, fmt.Errorf("image %s is a Unikraft image, but its layer %s of type %s is not a kernel, an initrd or a ROM", desc.Digest, layer.Digest, layer.MediaType)
+		if p := layer.Annotations[AnnotationKernelPath]; p != "" {
+			img.Kernel = NewContentStoreFile(store, layer, p)
+		}
+		if p := layer.Annotations[AnnotationKernelDbgPath]; p != "" {
+			img.KernelDebug = NewContentStoreFile(store, layer, p)
+		}
+		if p := layer.Annotations[AnnotationKernelInitrdPath]; p != "" {
+			img.Initrd = NewContentStoreFile(store, layer, p)
 		}
 	}
 

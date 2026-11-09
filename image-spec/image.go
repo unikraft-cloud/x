@@ -26,6 +26,10 @@ type Image struct {
 	Initrd      File
 	Roms        []File
 
+	// Runtime is what ran the image that Load read: Unikraft, or Docker for a
+	// linux image, which Load converts to a kernel-less kraftcloud image.
+	Runtime RuntimeKind
+
 	// Image configs
 	Image            *ocispec.Image
 	Annotations      map[string]string

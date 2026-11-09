@@ -23,12 +23,16 @@ func TestPlatforms(t *testing.T) {
 	for _, p := range []ocispec.Platform{
 		{OS: "unknown", Architecture: "unknown"},
 		{OS: "", Architecture: "x86_64"},
-		{OS: "linux", Architecture: "amd64"},
 		{OS: "windows", Architecture: "amd64"},
 	} {
 		assert.False(t, m.Match(p), "%s/%s", p.OS, p.Architecture)
 	}
 
+	linux := ocispec.Platform{OS: "linux", Architecture: "amd64"}
+	assert.True(t, m.Match(linux))
+	assert.True(t, Platforms(RuntimeKindDocker).Match(linux))
+	assert.False(t, Platforms(RuntimeKindUnikraft).Match(linux))
+	assert.False(t, Platforms(RuntimeKindDocker).Match(ocispec.Platform{OS: PlatformQemu, Architecture: "arm64"}))
 	assert.True(t, Platforms(RuntimeKindUnikraft).Match(ocispec.Platform{OS: PlatformQemu, Architecture: "arm64"}))
 
 	ordered := []ocispec.Platform{
