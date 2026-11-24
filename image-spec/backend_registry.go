@@ -149,9 +149,13 @@ func SaveRegistryImage(ctx context.Context, named distref.Named, remote remotes.
 	if err != nil {
 		return nil, ocispec.Descriptor{}, fmt.Errorf("failed to get pusher for image %q: %w", named, err)
 	}
-	ingester := contentutil.FromPusher(pusher)
+	// Push the child manifests by digest, so that only the index goes to the tag.
+	byDigest, err := remote.Pusher(ctx, named.Name())
+	if err != nil {
+		return nil, ocispec.Descriptor{}, fmt.Errorf("failed to get pusher for image %q: %w", named, err)
+	}
 
-	desc, err := SaveContent(ctx, ingester, named.Name(), image...)
+	desc, err := saveContent(ctx, contentutil.FromPusher(byDigest), contentutil.FromPusher(pusher), named.Name(), image...)
 	if err != nil {
 		return nil, ocispec.Descriptor{}, fmt.Errorf("failed to save image %q: %w", named, err)
 	}
