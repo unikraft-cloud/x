@@ -137,7 +137,8 @@ func (accessor *Accessor) Resolve(ctx context.Context, src *Location) (Resolved,
 // Load loads the image res names, from res.Descriptor if it is set, and pins
 // the Resolved the image carries to the root it read, so that loading that
 // again reads the same content. A registry location without a descriptor is
-// resolved first.
+// resolved first. An image of an OS that no runtime runs is refused with
+// ErrNoRuntime; Copy copies such an image instead.
 func (accessor *Accessor) Load(ctx context.Context, res Resolved, platform platforms.MatchComparer) (*Image, error) {
 	res, err := accessor.pin(ctx, res)
 	if err != nil {
@@ -188,7 +189,8 @@ func (accessor *Accessor) Load(ctx context.Context, res Resolved, platform platf
 }
 
 // LoadAll loads the images of every platform under the one root that Load
-// loads from, and not every image that a layout or archive lists.
+// loads from, and not every image that a layout or archive lists. It refuses
+// them all if platform selects one that no runtime runs, as Load does.
 func (accessor *Accessor) LoadAll(ctx context.Context, res Resolved, platform platforms.MatchComparer) ([]*Image, error) {
 	res, err := accessor.pin(ctx, res)
 	if err != nil {

@@ -93,23 +93,37 @@ func loadCtrdImageMfst(ctx context.Context, store content.Provider, root ocispec
 		return nil, fmt.Errorf("failed to unmarshal image config blob: %w", err)
 	}
 	img.Image = &config
+	if _, ok := runtimeOf(config.OS); !ok {
+		return nil, fmt.Errorf("image %s is for OS %q: %w", desc.Digest, config.OS, ErrNoRuntime)
+	}
 
 	for _, layer := range mfst.Layers {
+		part := true
 		switch layer.MediaType {
 		// Classic OCI layer (old-style image layer).
 		case ocispec.MediaTypeImageLayer, images.MediaTypeDockerSchema2Layer:
+			part = false
 			if p := layer.Annotations[AnnotationKernelPath]; p != "" {
 				img.Kernel = NewContentStoreFile(store, layer, p)
+				part = true
 			}
 			if p := layer.Annotations[AnnotationKernelDbgPath]; p != "" {
 				img.KernelDebug = NewContentStoreFile(store, layer, p)
+				part = true
 			}
 			if p := layer.Annotations[AnnotationKernelInitrdPath]; p != "" {
 				img.Initrd = NewContentStoreFile(store, layer, p)
+				part = true
 			}
 
 		case MediaTypeRom:
 			img.Roms = append(img.Roms, NewContentStoreFile(store, layer, ""))
+
+		default:
+			part = false
+		}
+		if !part {
+			return nil, fmt.Errorf("image %s is a Unikraft image, but its layer %s of type %s is not a kernel, an initrd or a ROM", desc.Digest, layer.Digest, layer.MediaType)
 		}
 	}
 

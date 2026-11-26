@@ -6,12 +6,18 @@
 package build
 
 import (
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/json"
 	"os"
 	"path/filepath"
 	"testing"
 
+	"github.com/containerd/containerd/v2/core/content"
+	"github.com/containerd/containerd/v2/plugins/content/local"
+	"github.com/containerd/errdefs"
+	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/require"
 	imagespec "unikraft.com/x/image-spec"
@@ -206,6 +212,19 @@ func TestRootfsOCISinglePlatformImageMultiplePlatforms(t *testing.T) {
 	require.ErrorContains(t, err, "does not contain platform")
 }
 
+func TestRootfsOCIUnikraftImageOtherPlatform(t *testing.T) {
+	archivePath := writeUnikraftOCIArchive(t, writeTestDirectory(t))
+
+	_, err := Builder{}.BuildRootfs(t.Context(), BuildOpts{
+		Rootfs: FSOpts{
+			Path: "oci-archive://" + archivePath,
+			Type: kraftfile.SourceTypeOCI,
+		},
+		Platform: []ocispec.Platform{{OS: "fc", Architecture: "arm64"}},
+	})
+	require.ErrorContains(t, err, `does not contain platform "fc/arm64"`)
+}
+
 func TestRootfsOCIRegularImageNonRegistry(t *testing.T) {
 	// Without an initrd component the image is a regular one, which only
 	// BuildKit can flatten, and that needs a registry to pull from.
@@ -223,4 +242,71 @@ func TestRootfsOCIRegularImageNonRegistry(t *testing.T) {
 		Platform: []ocispec.Platform{{OS: "fc", Architecture: "x86_64"}},
 	})
 	require.ErrorContains(t, err, "must be a registry reference")
+}
+
+func TestPickOCIManifest(t *testing.T) {
+	ctx := context.Background()
+	store, err := local.NewStore(t.TempDir())
+	require.NoError(t, err)
+
+	write := func(mediaType string, v any) ocispec.Descriptor {
+		data, err := json.Marshal(v)
+		require.NoError(t, err)
+		desc := ocispec.Descriptor{MediaType: mediaType, Digest: digest.FromBytes(data), Size: int64(len(data))}
+		require.NoError(t, content.WriteBlob(ctx, store, desc.Digest.String(), bytes.NewReader(data), desc))
+		return desc
+	}
+	manifest := func(p ocispec.Platform) ocispec.Descriptor {
+		config := write(ocispec.MediaTypeImageConfig, ocispec.Image{Platform: p})
+		return write(ocispec.MediaTypeImageManifest, ocispec.Manifest{
+			SchemaVersion: 2,
+			MediaType:     ocispec.MediaTypeImageManifest,
+			Config:        config,
+			Layers:        []ocispec.Descriptor{},
+		})
+	}
+	index := func(entries ...ocispec.Descriptor) ocispec.Descriptor {
+		return write(ocispec.MediaTypeImageIndex, ocispec.Index{
+			SchemaVersion: 2,
+			MediaType:     ocispec.MediaTypeImageIndex,
+			Manifests:     entries,
+		})
+	}
+	withPlatform := func(desc ocispec.Descriptor, p ocispec.Platform) ocispec.Descriptor {
+		desc.Platform = &p
+		return desc
+	}
+
+	amd64 := ocispec.Platform{OS: "linux", Architecture: "amd64"}
+	arm64 := ocispec.Platform{OS: "linux", Architecture: "arm64"}
+	armv7 := ocispec.Platform{OS: "linux", Architecture: "arm", Variant: "v7"}
+	i386 := ocispec.Platform{OS: "linux", Architecture: "386"}
+
+	amd64Manifest := manifest(amd64)
+	arm64Manifest := manifest(arm64)
+
+	for _, tc := range []struct {
+		name string
+		root ocispec.Descriptor
+		want ocispec.Platform
+		pick ocispec.Descriptor
+	}{
+		{name: "single manifest", root: amd64Manifest, want: amd64, pick: amd64Manifest},
+		{name: "single manifest of another platform", root: amd64Manifest, want: arm64},
+		{name: "entries without platform", root: index(arm64Manifest, amd64Manifest), want: amd64, pick: amd64Manifest},
+		{name: "entry with a false platform", root: index(withPlatform(arm64Manifest, amd64)), want: amd64},
+		{name: "no fallback to arm", root: index(withPlatform(manifest(armv7), armv7)), want: arm64},
+		{name: "no fallback to 386", root: index(withPlatform(manifest(i386), i386)), want: amd64},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			desc, config, err := pickOCIManifest(ctx, store, tc.root, tc.want)
+			if tc.pick.Digest == "" {
+				require.ErrorIs(t, err, errdefs.ErrNotFound)
+				return
+			}
+			require.NoError(t, err)
+			require.Equal(t, tc.pick.Digest, desc.Digest)
+			require.Equal(t, tc.want.Architecture, config.Architecture)
+		})
+	}
 }

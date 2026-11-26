@@ -84,6 +84,24 @@ func ConfigPlatform(ctx context.Context, provider content.Provider, configDesc o
 	return platforms.Normalize(imagePlatform), nil
 }
 
+// ManifestConfig reads the manifest desc and its image config, each within a
+// size limit and checked against its digest, and returns the config.
+func ManifestConfig(ctx context.Context, provider content.Provider, desc ocispec.Descriptor) (ocispec.Image, error) {
+	manifest, err := readManifest(ctx, provider, desc)
+	if err != nil {
+		return ocispec.Image{}, err
+	}
+	p, err := readVerifiedBlob(ctx, provider, manifest.Config, maxConfigSize)
+	if err != nil {
+		return ocispec.Image{}, err
+	}
+	var config ocispec.Image
+	if err := json.Unmarshal(p, &config); err != nil {
+		return ocispec.Image{}, fmt.Errorf("reading config %s: %w", manifest.Config.Digest, err)
+	}
+	return config, nil
+}
+
 // manifestMatches reports whether platform matches the manifest desc: its platform, else the platform of its config.
 func manifestMatches(ctx context.Context, provider content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) (bool, error) {
 	if desc.Platform != nil {

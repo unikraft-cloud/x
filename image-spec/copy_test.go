@@ -148,9 +148,8 @@ func TestCopy(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, idx.Digest, copied.Descriptor.Digest)
 		requireLayoutHas(t, again, all...)
-		loaded, err := a.Load(ctx, copied, platforms.OnlyStrict(linux))
-		require.NoError(t, err)
-		require.Equal(t, blobs[0][2].Digest, loaded.ManifestDescriptor.Digest)
+		_, err = a.Load(ctx, copied, platforms.OnlyStrict(linux))
+		require.ErrorIs(t, err, ErrNoRuntime, "a copy keeps an image that no runtime runs, which a load refuses")
 	})
 
 	t.Run("a platform selects the manifests", func(t *testing.T) {
@@ -174,9 +173,8 @@ func TestCopy(t *testing.T) {
 			_, err := mustStore(t, dst).Info(ctx, desc.Digest)
 			require.Error(t, err, desc.Digest)
 		}
-		loaded, err := a.LoadAll(ctx, copied, platforms.All)
-		require.NoError(t, err)
-		require.Len(t, loaded, 1)
+		_, err = a.LoadAll(ctx, copied, platforms.All)
+		require.ErrorIs(t, err, ErrNoRuntime)
 	})
 
 	t.Run("a platform of every manifest keeps the index", func(t *testing.T) {
@@ -250,12 +248,12 @@ func TestCopy(t *testing.T) {
 	})
 }
 
-// platformManifest writes to store a manifest of p with one layer, and returns it with all its blobs.
+// platformManifest writes to store a manifest of p with one ROM, and returns it with all its blobs.
 func platformManifest(t *testing.T, store content.Ingester, p ocispec.Platform) (ocispec.Descriptor, []ocispec.Descriptor) {
 	t.Helper()
 
-	data := []byte("layer of " + platforms.Format(p))
-	layer := ocispec.Descriptor{MediaType: ocispec.MediaTypeImageLayerGzip, Digest: digest.FromBytes(data), Size: int64(len(data))}
+	data := []byte("rom of " + platforms.Format(p))
+	layer := ocispec.Descriptor{MediaType: MediaTypeRom, Digest: digest.FromBytes(data), Size: int64(len(data))}
 	require.NoError(t, content.WriteBlob(t.Context(), store, layer.Digest.String(), bytes.NewReader(data), layer))
 	config := writeJSON(t, store, ocispec.MediaTypeImageConfig, ocispec.Image{Platform: p})
 	mfst := writeJSON(t, store, ocispec.MediaTypeImageManifest, ocispec.Manifest{
@@ -270,9 +268,9 @@ func TestCopyPlatform(t *testing.T) {
 	store := mustStore(t, src)
 	a := NewAccessor()
 
-	amd64 := ocispec.Platform{OS: "linux", Architecture: "amd64"}
-	arm64 := ocispec.Platform{OS: "linux", Architecture: "arm64"}
-	withFeatures := ocispec.Platform{OS: "linux", Architecture: "amd64", OSFeatures: []string{"feature"}}
+	amd64 := ocispec.Platform{OS: PlatformFirecracker, Architecture: "amd64"}
+	arm64 := ocispec.Platform{OS: PlatformFirecracker, Architecture: "arm64"}
+	withFeatures := ocispec.Platform{OS: PlatformFirecracker, Architecture: "amd64", OSFeatures: []string{"feature"}}
 	amd64Mfst, amd64Blobs := platformManifest(t, store, amd64)
 	arm64Mfst, arm64Blobs := platformManifest(t, store, arm64)
 	labelled := func(desc ocispec.Descriptor, p ocispec.Platform) ocispec.Descriptor {

@@ -179,9 +179,9 @@ func TestReadVerifiedBlobFalseSize(t *testing.T) {
 func TestLoadConfigOverManifestLimit(t *testing.T) {
 	ctx := t.Context()
 	store := mustStore(t, t.TempDir())
-	linux := ocispec.Platform{OS: "linux", Architecture: "amd64"}
+	fc := ocispec.Platform{OS: PlatformFirecracker, Architecture: ArchitectureIntel}
 	config := writeJSON(t, store, ocispec.MediaTypeImageConfig, ocispec.Image{
-		Platform: linux,
+		Platform: fc,
 		Config:   ocispec.ImageConfig{Env: []string{"BIG=" + strings.Repeat("x", int(docker.MaxManifestSize))}},
 	})
 	require.Greater(t, config.Size, docker.MaxManifestSize)
@@ -189,7 +189,7 @@ func TestLoadConfigOverManifestLimit(t *testing.T) {
 	// The entry has no platform, so the load reads the config to match it.
 	idx := writeJSON(t, store, ocispec.MediaTypeImageIndex, ocispec.Index{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageIndex, Manifests: []ocispec.Descriptor{mfst}})
 
-	imgs, err := LoadAllContent(ctx, store, idx, platforms.OnlyStrict(linux))
+	imgs, err := LoadAllContent(ctx, store, idx, platforms.OnlyStrict(fc))
 	require.NoError(t, err)
 	require.Len(t, imgs, 1)
 	require.Equal(t, mfst.Digest, imgs[0].ManifestDescriptor.Digest)
