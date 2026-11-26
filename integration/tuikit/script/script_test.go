@@ -144,6 +144,19 @@ snapshot
 		assert.Equal(t, "count: 0\n", out.String())
 	})
 
+	t.Run("a wait stops when its context is cancelled", func(t *testing.T) {
+		t.Parallel()
+		exec := &script.Executor{Runner: tuikit.Start(t, counter(0)), Out: &bytes.Buffer{}, WaitTimeout: 5 * time.Second}
+
+		ctx, cancel := context.WithCancel(t.Context())
+		time.AfterFunc(50*time.Millisecond, cancel)
+		start := time.Now()
+		err := exec.Run(ctx, strings.NewReader("wait contains(\"never\")\n"))
+		require.ErrorIs(t, err, context.Canceled)
+		require.ErrorContains(t, err, "line 1")
+		assert.Less(t, time.Since(start), 4*time.Second)
+	})
+
 	t.Run("a snapshot that cannot be written stops the script", func(t *testing.T) {
 		t.Parallel()
 		exec := &script.Executor{Runner: tuikit.Start(t, counter(0)), Out: closed{}, WaitTimeout: 5 * time.Second}
