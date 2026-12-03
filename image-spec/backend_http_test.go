@@ -23,10 +23,12 @@ import (
 	"github.com/containerd/platforms"
 	"github.com/klauspost/compress/gzip"
 	"github.com/klauspost/compress/zlib"
+	"github.com/klauspost/compress/zstd"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/require"
 
+	"unikraft.com/x/compress"
 	"unikraft.com/x/image-spec/schemes"
 )
 
@@ -70,6 +72,13 @@ func serveTestTarball(t *testing.T) (*httptest.Server, digest.Digest, ocispec.De
 		gw := gzip.NewWriter(w)
 		_, _ = gw.Write(data)
 		_ = gw.Close()
+	})
+	mux.HandleFunc("/ns/zstd/latest", func(w http.ResponseWriter, _ *http.Request) {
+		w.Header().Set("Content-Type", MediaTypeOCILayoutTar)
+		w.Header().Set("Content-Encoding", "zstd")
+		zw, _ := zstd.NewWriter(w)
+		_, _ = zw.Write(data)
+		_ = zw.Close()
 	})
 	mux.HandleFunc("/ns/deflate/latest", func(w http.ResponseWriter, _ *http.Request) {
 		w.Header().Set("Content-Type", MediaTypeOCILayoutTar)
@@ -123,6 +132,11 @@ func TestHTTPAccessor(t *testing.T) {
 			wantLocation: host + "/ns/gzip/latest",
 		},
 		{
+			name:         "zstd",
+			path:         "/ns/zstd/latest",
+			wantLocation: host + "/ns/zstd/latest",
+		},
+		{
 			name:         "deflate",
 			path:         "/ns/deflate/latest",
 			wantLocation: host + "/ns/deflate/latest",
@@ -164,6 +178,21 @@ func TestHTTPAccessor(t *testing.T) {
 			require.NoError(t, again.Close())
 		})
 	}
+}
+
+func TestDecodeContentZstdWindow(t *testing.T) {
+	// Without a content size, the frame keeps the window of the encoder.
+	var buf bytes.Buffer
+	zw, err := zstd.NewWriter(&buf, zstd.WithWindowSize(2*compress.MaxZstdWindow))
+	require.NoError(t, err)
+	_, err = zw.Write(make([]byte, 1<<20))
+	require.NoError(t, err)
+	require.NoError(t, zw.Close())
+
+	rc, err := decodeContent("zstd", &buf)
+	require.NoError(t, err)
+	_, err = io.ReadAll(rc)
+	require.ErrorIs(t, err, zstd.ErrWindowSizeExceeded)
 }
 
 func TestHTTPAccessorIgnoresURLDigest(t *testing.T) {
