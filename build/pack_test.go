@@ -241,9 +241,9 @@ func packerDir(t *testing.T) string {
 	return dir
 }
 
-// TestPackOncePerSource builds a regular image for two platforms on the
-// buildkitd at BUILDKIT_HOST, on the caller and in the solve, and expects
-// both to share one pack.
+// TestPackOncePerSource builds a regular image for two platforms, with the
+// buildkitd at BUILDKIT_HOST packing on the caller and in the solve, and
+// expects both to share one copy of the converted initrd.
 func TestPackOncePerSource(t *testing.T) {
 	addr := os.Getenv("BUILDKIT_HOST")
 	if addr == "" {

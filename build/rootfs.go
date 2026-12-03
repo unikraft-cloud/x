@@ -22,8 +22,6 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/containerd/containerd/v2/core/content"
-	"github.com/containerd/containerd/v2/core/remotes"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/platforms"
 	distref "github.com/distribution/reference"
@@ -34,12 +32,12 @@ import (
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/session/sshforward"
 	"github.com/moby/buildkit/solver/pb"
-	"github.com/moby/buildkit/util/contentutil"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/tonistiigi/fsutil"
 	"unikraft.com/x/compress"
 	imagespec "unikraft.com/x/image-spec"
 	"unikraft.com/x/image-spec/schemes"
+	"unikraft.com/x/mergefs"
 
 	gocpio "github.com/unikraft/go-archivefs/cpio"
 	goerofs "github.com/unikraft/go-archivefs/erofs"
@@ -507,10 +505,9 @@ func (b Builder) packRootfs(ctx context.Context, opts BuildOpts, part string, sr
 	return imgs, nil
 }
 
-// buildRootfsOCI pulls an OCI image and builds a rootfs from it for each
-// requested platform. Two kinds of images are supported: Unikraft images,
-// whose initrd is taken as it is, and regular OCI images from a registry,
-// which BuildKit flattens.
+// buildRootfsOCI loads an OCI image and builds a rootfs from it for each
+// requested platform. A Unikraft image gives its initrd as it is, and image-spec
+// converts a regular OCI image, which runs on the Docker runtime, to a rootfs.
 func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string) (_ []*imagespec.Image, rerr error) {
 	access, err := b.images(ctx)
 	if err != nil {
@@ -522,38 +519,40 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 		return nil, fmt.Errorf("parsing rootfs image reference %q: %w", opts.Rootfs.Path, err)
 	}
 
-	var (
-		res    imagespec.Resolved
-		loaded []*imagespec.Image
-	)
+	// The conversion of a regular image writes the format that the build asks for.
+	write := func(ctx context.Context, dst *os.File, layers []mergefs.Layer, opts ...mergefs.Option) error {
+		return mergefs.EROFS(ctx, dst, layers, opts...)
+	}
+	if cmp.Or(opts.Rootfs.Format, defaultRootfsFormat(opts)) == kraftfile.FsTypeCpio {
+		write = func(ctx context.Context, dst *os.File, layers []mergefs.Layer, opts ...mergefs.Option) error {
+			return mergefs.CPIO(ctx, dst, layers, opts...)
+		}
+	}
+	loadOpts := []imagespec.LoadOpt{imagespec.WithRootfs(b.TempDir, write)}
+	if b.MaxRootfsSize > 0 {
+		loadOpts = append(loadOpts, imagespec.WithMergeOptions(mergefs.WithLimits(b.MaxRootfsSize)))
+	}
+
+	var loaded []*imagespec.Image
 	verb := "load"
 	if uri.Scheme == schemes.OCI {
 		verb = "pull"
 	}
 	err = progress.Step(progress.WithPrefix(b.progressWriter(), part), verb+" "+opts.Rootfs.Path, func() (err error) {
-		res, err = access.Resolve(ctx, uri)
+		res, err := access.Resolve(ctx, uri)
 		if err != nil {
 			return fmt.Errorf("resolving rootfs image %q: %w", opts.Rootfs.Path, err)
 		}
-		loaded, err = loadUnikraft(ctx, access, res, platforms.Any(opts.Platform...))
+		loaded, err = access.LoadAll(ctx, res, platforms.Any(opts.Platform...), loadOpts...)
 		switch {
-		case errors.Is(err, imagespec.ErrNoRuntime) || errors.Is(err, errdefs.ErrNotFound):
-			if uri.Scheme == schemes.OCI {
-				// A regular OCI image, which is read below.
-				return nil
+		case errors.Is(err, errdefs.ErrNotFound):
+			names := make([]string, len(opts.Platform))
+			for i, p := range opts.Platform {
+				names[i] = strconv.Quote(platforms.Format(p))
 			}
-			// Either a Unikraft image without these platforms, or a regular image.
-			if others, lerr := loadUnikraft(ctx, access, res, imagespec.Platforms(imagespec.RuntimeKindUnikraft)); lerr == nil {
-				for _, img := range others {
-					_ = img.Close()
-				}
-				names := make([]string, len(opts.Platform))
-				for i, p := range opts.Platform {
-					names[i] = strconv.Quote(platforms.Format(p))
-				}
-				return fmt.Errorf("rootfs image %q does not contain platform %s: %w", opts.Rootfs.Path, strings.Join(names, ", "), err)
-			}
-			return fmt.Errorf("rootfs image %q is not a Unikraft image, and a regular image must be a registry reference, %q is not supported: %w", uri.Path, uri.Scheme, err)
+			return fmt.Errorf("rootfs image %q does not contain platform %s: %w", opts.Rootfs.Path, strings.Join(names, ", "), err)
+		case errors.Is(err, imagespec.ErrNoRuntime):
+			return fmt.Errorf("rootfs image %q is neither a Unikraft image nor a linux image of tar layers: %w", opts.Rootfs.Path, err)
 		case err != nil:
 			return fmt.Errorf("pulling rootfs image %q: %w", opts.Rootfs.Path, err)
 		}
@@ -568,124 +567,63 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 		}
 	}()
 
+	// A converted image is for kraftcloud, and serves every Unikraft platform of its architecture.
 	byPlatform := make(map[string]*imagespec.Image, len(loaded))
+	byArch := make(map[string]*imagespec.Image, len(loaded))
 	for _, img := range loaded {
 		if img.Image == nil {
 			continue
 		}
 		byPlatform[platforms.Format(platforms.Normalize(img.Image.Platform))] = img
+		if img.Runtime == imagespec.RuntimeKindDocker {
+			byArch[img.Image.Architecture] = img
+		}
 	}
 
-	var s *solver
-	// The platforms that take the same regular image share its pack: format and flags come from opts.
-	regular := map[string]*ociImage{}
-	packed := map[string]imagespec.File{}
-
+	// The platforms that take the same image share the copy of its initrd.
+	copied := map[*imagespec.Image]imagespec.File{}
 	var imgs []*imagespec.Image
 	for _, p := range opts.Platform {
 		src := byPlatform[platforms.Format(platforms.Normalize(p))]
-		if src == nil && len(loaded) == 1 && len(opts.Platform) == 1 {
+		if arch, err := imagespec.NormalizeArch(p.Architecture); src == nil && err == nil {
+			src = byArch[arch]
+		}
+		// A converted image holds binaries, so it only serves its own architecture.
+		if src == nil && len(loaded) == 1 && len(opts.Platform) == 1 && loaded[0].Runtime != imagespec.RuntimeKindDocker {
 			src = loaded[0]
 		}
-
-		if src != nil {
-			if src.Initrd == nil {
-				return nil, fmt.Errorf("rootfs image %q has no initrd for platform %q", opts.Rootfs.Path, platforms.Format(p))
-			}
-			cfg := applyConfigOverrides(ocispec.ImageConfig{}, opts)
-			if src.Image != nil {
-				cfg = applyConfigOverrides(src.Image.Config, opts)
-			}
-			// Date the rootfs by its source, so that a conversion is reproducible.
-			created := imagespec.ImageMetadata{Created: src.Metadata().Created}
-
-			f, err := os.CreateTemp(b.TempDir, "unikraft-rootfs-*")
-			if err != nil {
-				return nil, fmt.Errorf("could not create temporary file: %w", err)
-			}
-			defer func() {
-				if rerr != nil && f != nil {
-					f.Close()
-					os.Remove(f.Name())
-				}
-			}()
-
-			w := progress.WithPrefix(b.progressWriter(), partPrefix(part, p))
-			if err := progress.Step(w, "copy initrd of "+opts.Rootfs.Path, func() error {
-				return copyInitrd(ctx, f, src.Initrd, opts, b.MaxRootfsSize)
-			}); err != nil {
-				return nil, err
-			}
-
-			imgs = append(imgs, imagespec.NewImage(
-				imagespec.WithImageConfig(cfg),
-				imagespec.WithPlatform(p),
-				imagespec.WithInitrd(imagespec.NewTempOSFile(f)),
-				imagespec.WithImageMetadata(created),
-			))
-			continue
+		if src == nil {
+			return nil, fmt.Errorf("rootfs image %q does not contain platform %q", opts.Rootfs.Path, platforms.Format(p))
 		}
-
-		if uri.Scheme != schemes.OCI {
-			if len(loaded) > 0 {
-				return nil, fmt.Errorf("rootfs image %q does not contain platform %q", opts.Rootfs.Path, platforms.Format(p))
-			}
-			return nil, fmt.Errorf("rootfs image %q must be a registry reference, %q is not supported", uri.Path, uri.Scheme)
+		if src.Initrd == nil {
+			return nil, fmt.Errorf("rootfs image %q has no initrd for platform %q", opts.Rootfs.Path, platforms.Format(p))
 		}
-
-		ep := getPlatform(p)
-		oci, ok := regular[ep.ID]
-		if !ok {
-			oci, err = loadOCIImage(ctx, access.Resolver(), res, ep.Platform)
-			if errors.Is(err, errdefs.ErrNotFound) {
-				return nil, fmt.Errorf("rootfs image %q does not contain platform %q: %w", opts.Rootfs.Path, platforms.Format(p), err)
-			}
-			if err != nil {
-				return nil, fmt.Errorf("reading rootfs image %q: %w", opts.Rootfs.Path, err)
-			}
-			regular[ep.ID] = oci
+		cfg := applyConfigOverrides(ocispec.ImageConfig{}, opts)
+		if src.Image != nil {
+			cfg = applyConfigOverrides(src.Image.Config, opts)
 		}
-		cfg := applyConfigOverrides(oci.config.Config, opts)
-		created := imagespec.ImageMetadata{Created: oci.config.Created}
-		format := cmp.Or(opts.Rootfs.Format, defaultRootfsFormat(opts))
+		// Date the rootfs by its source, so that a conversion is reproducible.
+		created := imagespec.ImageMetadata{Created: src.Metadata().Created}
 
-		if s == nil {
-			s, err = b.newSolver(ctx)
-			if err != nil {
-				return nil, err
-			}
-			defer s.close()
-			if opts.push != nil {
-				if err := addBuildSessions(&s.session, opts); err != nil {
-					return nil, err
-				}
-			}
-		}
-
-		if opts.push != nil {
-			config := func() ocispec.Image { return opts.push.image(p, cfg, created.Created) }
-			f, err := b.packImage(ctx, s, opts, oci, format, part, p, config)
-			if err != nil {
-				return nil, err
-			}
-			if err := opts.push.record(f, p); err != nil {
-				return nil, err
-			}
-			continue
-		}
-
-		initrd, ok := packed[ep.ID]
+		initrd, ok := copied[src]
 		if ok {
 			if initrd, err = initrd.Clone(); err != nil {
 				return nil, err
 			}
 		} else {
-			f, err := b.packImage(ctx, s, opts, oci, format, part, p, nil)
+			f, err := os.CreateTemp(b.TempDir, "unikraft-rootfs-*")
 			if err != nil {
-				return nil, err
+				return nil, fmt.Errorf("could not create temporary file: %w", err)
 			}
 			initrd = imagespec.NewTempOSFile(f)
-			packed[ep.ID] = initrd
+			w := progress.WithPrefix(b.progressWriter(), partPrefix(part, p))
+			if err := progress.Step(w, "copy initrd of "+opts.Rootfs.Path, func() error {
+				return copyInitrd(ctx, f, src.Initrd, opts, b.MaxRootfsSize)
+			}); err != nil {
+				_ = initrd.Cleanup()
+				return nil, err
+			}
+			copied[src] = initrd
 		}
 		defer func() {
 			if rerr != nil {
@@ -702,73 +640,6 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 	}
 
 	return imgs, nil
-}
-
-// loadUnikraft loads the Unikraft images of res for platform, and leaves out
-// the regular images, which BuildKit flattens instead of taking the rootfs
-// that a load converts. With none left, it fails with ErrNoRuntime.
-func loadUnikraft(ctx context.Context, access *imagespec.Accessor, res imagespec.Resolved, platform platforms.MatchComparer) ([]*imagespec.Image, error) {
-	imgs, err := access.LoadAll(ctx, res, platform)
-	if err != nil {
-		return nil, err
-	}
-	imgs = slices.DeleteFunc(imgs, func(img *imagespec.Image) bool {
-		if img.Runtime != imagespec.RuntimeKindDocker {
-			return false
-		}
-		_ = img.Close()
-		return true
-	})
-	if len(imgs) == 0 {
-		return nil, imagespec.ErrNoRuntime
-	}
-	return imgs, nil
-}
-
-// ociImage is a regular OCI image in a registry, which BuildKit flattens.
-type ociImage struct {
-	name     string
-	manifest ocispec.Descriptor
-	config   ocispec.Image
-}
-
-// loadOCIImage reads the manifest of the registry image res for platform p,
-// and its config.
-func loadOCIImage(ctx context.Context, resolver remotes.Resolver, res imagespec.Resolved, p ocispec.Platform) (*ociImage, error) {
-	named, err := distref.ParseNormalizedNamed(res.Location.Path)
-	if err != nil {
-		return nil, err
-	}
-	fetcher, err := resolver.Fetcher(ctx, named.String())
-	if err != nil {
-		return nil, err
-	}
-	desc, config, err := pickOCIManifest(ctx, contentutil.FromFetcher(fetcher), res.Descriptor, p)
-	if err != nil {
-		return nil, err
-	}
-	return &ociImage{name: named.Name(), manifest: desc, config: config}, nil
-}
-
-// pickOCIManifest gives the manifest under root whose config is exactly for
-// platform p, and that config.
-func pickOCIManifest(ctx context.Context, provider content.Provider, root ocispec.Descriptor, p ocispec.Platform) (ocispec.Descriptor, ocispec.Image, error) {
-	matcher := platforms.OnlyStrict(p)
-	descs, err := imagespec.ManifestDescriptors(ctx, provider, root, matcher)
-	if err != nil {
-		return ocispec.Descriptor{}, ocispec.Image{}, err
-	}
-	// The platform of an index entry, or a root manifest's lack of one, is only a hint.
-	for _, desc := range descs {
-		config, err := imagespec.ManifestConfig(ctx, provider, desc)
-		if err != nil {
-			return ocispec.Descriptor{}, ocispec.Image{}, err
-		}
-		if matcher.Match(platforms.Normalize(config.Platform)) {
-			return desc, config, nil
-		}
-	}
-	return ocispec.Descriptor{}, ocispec.Image{}, fmt.Errorf("no manifest for %s: %w", platforms.Format(p), errdefs.ErrNotFound)
 }
 
 // copyInitrd writes the initrd of a Unikraft image to f as it is, padded as
@@ -806,37 +677,6 @@ func copyInitrd(ctx context.Context, f *os.File, initrd imagespec.File, opts Bui
 	}
 
 	return nil
-}
-
-// packImage flattens the regular OCI image src and packs it as format, as part
-// on platform p, and returns the packed rootfs in a temporary file.
-func (b Builder) packImage(ctx context.Context, s *solver, opts BuildOpts, src *ociImage, format kraftfile.FsType, part string, p ocispec.Platform, config func() ocispec.Image) (*os.File, error) {
-	ref := src.name + "@" + src.manifest.Digest.String()
-	ep := getPlatform(src.config.Platform)
-
-	imageOpts := []llb.ImageOption{llb.Platform(ep.Platform)}
-	constraints := []llb.ConstraintsOpt{llb.Platform(ep.Platform)}
-	if opts.NoCache {
-		imageOpts = append(imageOpts, llb.ResolveModeForcePull)
-		constraints = append(constraints, llb.IgnoreCache)
-	}
-
-	def, err := llb.Image(ref, imageOpts...).Marshal(ctx, constraints...)
-	if err != nil {
-		return nil, fmt.Errorf("marshalling rootfs image source: %w", err)
-	}
-
-	f, err := b.solveInitrd(ctx, s, opts, part, p, format, client.SolveOpt{},
-		func(ctx context.Context, c gateway.Client) (*gateway.Result, error) {
-			return c.Solve(ctx, gateway.SolveRequest{
-				Definition: def.ToPB(),
-				Evaluate:   true,
-			})
-		}, config)
-	if err != nil {
-		return nil, fmt.Errorf("packing rootfs image %q: %w", opts.Rootfs.Path, err)
-	}
-	return f, nil
 }
 
 func (b Builder) buildRootfsDockerfile(ctx context.Context, opts BuildOpts, part string) (_ []*imagespec.Image, rerr error) {
