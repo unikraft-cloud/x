@@ -1,22 +1,28 @@
-go 1.27.0
+go 1.27.4
 
 use .
 
 // Common modules.
 // This list is alphabetical and should not be reordered.
 use (
+	./build
+	./buildkit
 	./colors
+	./compress
+	./dockerfile
 	./filters
 	./fingerprint
 	./guesstermwidth
 	./iata
 	./image-spec
+	./integration
 	./io
 	./joinerrgroup
 	./kingkong
 	./kraftfile
 	./limiter
 	./log
+	./mergefs
 	./middleware
 	./oidext
 	./processmetrics

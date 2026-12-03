@@ -113,6 +113,31 @@ func (s *WidgetsService) GetWidget(ctx context.Context, id string) (*GetWidgetRe
 	return &result, nil
 }
 
+// GetWidgetIcon
+func (s *WidgetsService) GetWidgetIcon(ctx context.Context, id string) (io.ReadCloser, error) {
+	pathParams := map[string]string{
+		"id": fmt.Sprintf("%v", id),
+	}
+	reqPath := buildPath("/widgets/{id}/icon.png", pathParams)
+
+	q := url.Values{}
+	if len(q) > 0 {
+		reqPath = reqPath + "?" + q.Encode()
+	}
+
+	req, err := s.client.newRequest(ctx, "GET", reqPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "image/png")
+
+	resp, err := s.client.doRaw(req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
 // ListWidgetsOpts contains optional parameters for ListWidgets.
 type ListWidgetsOpts struct {
 	Limit *int
@@ -137,6 +162,43 @@ func (s *WidgetsService) ListWidgets(ctx context.Context, opts *ListWidgetsOpts)
 	}
 
 	var result ListWidgetsResponse
+	_, err = s.client.do(req, &result)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// PatchWidget
+func (s *WidgetsService) PatchWidget(ctx context.Context, id string, body *PatchWidgetRequest) (*GetWidgetResponse, error) {
+	pathParams := map[string]string{
+		"id": fmt.Sprintf("%v", id),
+	}
+	reqPath := buildPath("/widgets/{id}", pathParams)
+
+	q := url.Values{}
+	if len(q) > 0 {
+		reqPath = reqPath + "?" + q.Encode()
+	}
+
+	var bodyReader io.Reader
+	if body != nil {
+		bodyBytes, err := json.Marshal(body)
+		if err != nil {
+			return nil, fmt.Errorf("failed to marshal request body: %w", err)
+		}
+		bodyReader = bytes.NewReader(bodyBytes)
+	}
+
+	req, err := s.client.newRequest(ctx, "PATCH", reqPath, bodyReader)
+	if err != nil {
+		return nil, err
+	}
+	if bodyReader != nil {
+		req.Header.Set("Content-Type", "application/merge-patch+json")
+	}
+
+	var result GetWidgetResponse
 	_, err = s.client.do(req, &result)
 	if err != nil {
 		return nil, err
