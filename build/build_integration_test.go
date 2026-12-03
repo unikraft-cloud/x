@@ -310,18 +310,6 @@ func tokenCredentials(t *testing.T) registryauth.Credentials {
 	return creds
 }
 
-func tokenHosts(creds registryauth.Credentials) docker.RegistryHosts {
-	return docker.ConfigureDefaultRegistries(docker.WithAuthorizer(creds.Authorizer()))
-}
-
-func tokenAccessor(creds registryauth.Credentials) *imagespec.Accessor {
-	hosts := tokenHosts(creds)
-	return imagespec.NewAccessor(
-		imagespec.WithResolver(docker.NewResolver(docker.ResolverOptions{Hosts: hosts})),
-		imagespec.WithRegistryHosts(hosts),
-	)
-}
-
 func writeBuildDockerfile(t *testing.T, dockerfile string) string {
 	t.Helper()
 	dir := t.TempDir()
@@ -381,7 +369,7 @@ func integrationBuilder(t *testing.T, ctx context.Context) build.Builder {
 
 	return build.Builder{
 		Images: func(context.Context) (*imagespec.Accessor, error) {
-			return tokenAccessor(creds), nil
+			return creds.Accessor(), nil
 		},
 		Buildkit: func(context.Context) (*client.Client, func(), error) {
 			return d.Client, nil, nil
@@ -402,7 +390,7 @@ func mirrorHelloWorld(t *testing.T, ctx context.Context) string {
 	require.NoError(t, err)
 	org := strings.TrimSuffix(strings.TrimPrefix(user, "robot$"), ".users.kraftcloud")
 	dockerCreds := registryauth.FromDockerConfig(config.LoadDefaultConfigFile(io.Discard))
-	resolver := docker.NewResolver(docker.ResolverOptions{Hosts: tokenHosts(creds.Or(dockerCreds))})
+	resolver := docker.NewResolver(docker.ResolverOptions{Hosts: creds.Or(dockerCreds).Hosts()})
 	return integration.HelloWorld.Mirror(t, ctx, resolver, "unikraft.io/"+org)
 }
 
