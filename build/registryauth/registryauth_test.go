@@ -300,3 +300,22 @@ func TestAttachable(t *testing.T) {
 type roundTripperFunc func(*http.Request) (*http.Response, error)
 
 func (f roundTripperFunc) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestHosts(t *testing.T) {
+	creds := registryauth.Credentials(func(string) (string, string, error) { return "user", "secret", nil })
+	hosts, err := creds.Hosts()("registry.example")
+	require.NoError(t, err)
+	require.NotEmpty(t, hosts)
+	require.NotNil(t, hosts[0].Authorizer)
+
+	// After a basic challenge, a request to the host carries the credentials.
+	req, err := http.NewRequestWithContext(t.Context(), http.MethodGet, "https://registry.example/v2/", nil)
+	require.NoError(t, err)
+	challenge := &http.Response{StatusCode: http.StatusUnauthorized, Header: http.Header{"Www-Authenticate": {`Basic realm="registry"`}}, Request: req}
+	require.NoError(t, hosts[0].Authorizer.AddResponses(t.Context(), []*http.Response{challenge}))
+	require.NoError(t, hosts[0].Authorizer.Authorize(t.Context(), req))
+	user, secret, ok := req.BasicAuth()
+	require.True(t, ok)
+	require.Equal(t, "user", user)
+	require.Equal(t, "secret", secret)
+}

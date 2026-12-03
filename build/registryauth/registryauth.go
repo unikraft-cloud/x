@@ -23,6 +23,8 @@ import (
 	"github.com/moby/buildkit/session/auth/authprovider"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/status"
+
+	imagespec "unikraft.com/x/image-spec"
 )
 
 // Credentials gives the username and secret for a registry host, both empty
@@ -114,4 +116,19 @@ func (c Credentials) Or(next Credentials) Credentials {
 // logs in to each host with c.
 func (c Credentials) Authorizer() docker.Authorizer {
 	return docker.NewDockerAuthorizer(docker.WithAuthCreds(c))
+}
+
+// Hosts returns the default registry hosts, which log in to each host with c.
+func (c Credentials) Hosts() docker.RegistryHosts {
+	return docker.ConfigureDefaultRegistries(docker.WithAuthorizer(c.Authorizer()))
+}
+
+// Accessor returns an image accessor that logs in to each registry with c, as
+// BuildKit does with the session that c.Attachable gives.
+func (c Credentials) Accessor() *imagespec.Accessor {
+	hosts := c.Hosts()
+	return imagespec.NewAccessor(
+		imagespec.WithResolver(docker.NewResolver(docker.ResolverOptions{Hosts: hosts})),
+		imagespec.WithRegistryHosts(hosts),
+	)
 }

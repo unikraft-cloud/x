@@ -253,13 +253,15 @@ func TestPackOncePerSource(t *testing.T) {
 	require.NoError(t, err)
 	t.Cleanup(func() { c.Close() })
 
+	// The build reads the image itself and BuildKit pulls it, both logged in as docker is.
+	creds := registryauth.FromDockerConfig(config.LoadDefaultConfigFile(io.Discard))
 	packers := map[string]string{"on the caller": "", "in the solve": packerDir(t)}
 	for where, dir := range packers {
 		t.Run("packed "+where, func(t *testing.T) {
 			b := Builder{
+				Images:   func(context.Context) (*imagespec.Accessor, error) { return creds.Accessor(), nil },
 				Buildkit: func(context.Context) (*client.Client, func(), error) { return c, nil, nil },
 				Session: func(context.Context) ([]session.Attachable, error) {
-					creds := registryauth.FromDockerConfig(config.LoadDefaultConfigFile(io.Discard))
 					return []session.Attachable{creds.Attachable()}, nil
 				},
 				TempDir:   t.TempDir(),
