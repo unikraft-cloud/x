@@ -17,7 +17,6 @@ import (
 
 	"github.com/containerd/containerd/v2/core/content"
 	"github.com/containerd/containerd/v2/plugins/content/local"
-	"github.com/containerd/errdefs"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/stretchr/testify/require"
@@ -227,42 +226,55 @@ func TestRootfsOCIUnikraftImageOtherPlatform(t *testing.T) {
 	require.ErrorContains(t, err, `does not contain platform "fc/arm64"`)
 }
 
-func TestRootfsOCIRegularImageNonRegistry(t *testing.T) {
-	// Without an initrd component the image is a regular one, which only
-	// BuildKit can flatten, and that needs a registry to pull from.
+func TestRootfsOCIDockerImage(t *testing.T) {
 	linux := ocispec.Platform{OS: "linux", Architecture: "amd64"}
-	build := func(t *testing.T, path string) {
-		t.Helper()
-		_, err := Builder{}.BuildRootfs(t.Context(), BuildOpts{
+	fc := ocispec.Platform{OS: "fc", Architecture: "x86_64"}
+
+	t.Run("converts", func(t *testing.T) {
+		// A linux image of tar layers, which the Docker runtime runs, from a layout and not a registry.
+		layout := t.TempDir()
+		store, err := local.NewStore(layout)
+		require.NoError(t, err)
+		mfst := writeDockerManifest(t, store, ocispec.Image{Platform: linux, Config: ocispec.ImageConfig{Cmd: []string{"/a"}}})
+		require.NoError(t, ociindex.NewStoreIndex(layout).Put(mfst, "latest"))
+
+		opts := BuildOpts{
 			Rootfs: FSOpts{
-				Path:   path,
+				Path:   "oci-layout://" + layout + ":latest",
 				Type:   kraftfile.SourceTypeOCI,
 				Format: kraftfile.FsTypeCpio,
 			},
-			Platform: []ocispec.Platform{{OS: "fc", Architecture: "x86_64"}},
-		})
-		require.ErrorContains(t, err, "must be a registry reference")
-	}
+			Platform: []ocispec.Platform{fc, {OS: imagespec.PlatformKraftcloud, Architecture: "x86_64"}},
+		}
+		imgs := runBuildRootfs(t, opts)
+		require.Len(t, imgs, 2)
+		for _, img := range imgs {
+			files := readCpioInitrd(t, img)
+			require.Equal(t, "a", files["a"])
+			require.Equal(t, []string{"/a"}, img.Image.Config.Cmd)
+		}
+
+		opts.Platform = []ocispec.Platform{{OS: "fc", Architecture: "arm64"}}
+		_, err = Builder{}.BuildRootfs(t.Context(), opts)
+		require.ErrorContains(t, err, "does not contain platform")
+	})
 
 	t.Run("no layers", func(t *testing.T) {
 		archivePath := filepath.Join(t.TempDir(), "regular-image.tar")
 		_, err := imagespec.SaveTarball(t.Context(), archivePath, imagespec.NewImage(imagespec.WithPlatform(linux)))
 		require.NoError(t, err)
-		build(t, "oci-archive://"+archivePath)
-	})
-
-	t.Run("docker", func(t *testing.T) {
-		layout := t.TempDir()
-		store, err := local.NewStore(layout)
-		require.NoError(t, err)
-		require.NoError(t, ociindex.NewStoreIndex(layout).Put(writeDockerManifest(t, store, linux), "latest"))
-		build(t, "oci-layout://"+layout+":latest")
+		_, err = Builder{}.BuildRootfs(t.Context(), BuildOpts{
+			Rootfs:   FSOpts{Path: "oci-archive://" + archivePath, Type: kraftfile.SourceTypeOCI, Format: kraftfile.FsTypeCpio},
+			Platform: []ocispec.Platform{fc},
+		})
+		require.ErrorContains(t, err, "neither a Unikraft image nor a linux image of tar layers")
 	})
 }
 
-// writeDockerManifest writes to store a linux image of p, which the Docker
-// runtime runs, with one tar layer, and returns its manifest.
-func writeDockerManifest(t *testing.T, store content.Ingester, p ocispec.Platform) ocispec.Descriptor {
+// writeDockerManifest writes to store a linux image with config, which the
+// Docker runtime runs, with one tar layer that holds the file a, and returns
+// its manifest.
+func writeDockerManifest(t *testing.T, store content.Ingester, config ocispec.Image) ocispec.Descriptor {
 	t.Helper()
 
 	write := func(mediaType string, data []byte) ocispec.Descriptor {
@@ -276,17 +288,17 @@ func writeDockerManifest(t *testing.T, store content.Ingester, p ocispec.Platfor
 	_, err := tw.Write([]byte("a"))
 	require.NoError(t, err)
 	require.NoError(t, tw.Close())
-	config, err := json.Marshal(ocispec.Image{Platform: p})
+	data, err := json.Marshal(config)
 	require.NoError(t, err)
 	mfst, err := json.Marshal(ocispec.Manifest{
 		SchemaVersion: 2,
 		MediaType:     ocispec.MediaTypeImageManifest,
-		Config:        write(ocispec.MediaTypeImageConfig, config),
+		Config:        write(ocispec.MediaTypeImageConfig, data),
 		Layers:        []ocispec.Descriptor{write(ocispec.MediaTypeImageLayer, layer.Bytes())},
 	})
 	require.NoError(t, err)
 	desc := write(ocispec.MediaTypeImageManifest, mfst)
-	desc.Platform = &p
+	desc.Platform = &config.Platform
 	return desc
 }
 
@@ -302,90 +314,20 @@ func TestRootfsOCIMixedImage(t *testing.T) {
 		imagespec.WithInitrd(imagespec.NewStaticFile("", cpio.Bytes())),
 	))
 	require.NoError(t, err)
-	docker := writeDockerManifest(t, store, ocispec.Platform{OS: "linux", Architecture: "arm64"})
+	arm64 := ocispec.Platform{OS: "linux", Architecture: "arm64"}
+	docker := writeDockerManifest(t, store, ocispec.Image{Platform: arm64})
 	index, err := json.Marshal(ocispec.Index{SchemaVersion: 2, MediaType: ocispec.MediaTypeImageIndex, Manifests: []ocispec.Descriptor{unikraft, docker}})
 	require.NoError(t, err)
 	root := ocispec.Descriptor{MediaType: ocispec.MediaTypeImageIndex, Digest: digest.FromBytes(index), Size: int64(len(index))}
 	require.NoError(t, content.WriteBlob(t.Context(), store, root.Digest.String(), bytes.NewReader(index), root))
 	require.NoError(t, ociindex.NewStoreIndex(layout).Put(root, "latest"))
 
-	opts := BuildOpts{
+	// x86_64 takes the initrd of the Unikraft image, and arm64 the rootfs that the regular image converts to.
+	imgs := runBuildRootfs(t, BuildOpts{
 		Rootfs:   FSOpts{Path: "oci-layout://" + layout + ":latest", Type: kraftfile.SourceTypeOCI, Format: kraftfile.FsTypeCpio},
-		Platform: []ocispec.Platform{{OS: "fc", Architecture: "x86_64"}},
-	}
-	imgs := runBuildRootfs(t, opts)
-	require.Len(t, imgs, 1)
+		Platform: []ocispec.Platform{{OS: "fc", Architecture: "x86_64"}, {OS: "fc", Architecture: "arm64"}},
+	})
+	require.Len(t, imgs, 2)
 	require.Equal(t, "hello\n", readCpioInitrd(t, imgs[0])["hello.txt"])
-
-	// The regular image of arm64 only needs BuildKit, which reads it from a registry.
-	opts.Platform = append(opts.Platform, ocispec.Platform{OS: "fc", Architecture: "arm64"})
-	_, err = Builder{}.BuildRootfs(t.Context(), opts)
-	require.ErrorContains(t, err, `does not contain platform "fc/arm64"`)
-}
-
-func TestPickOCIManifest(t *testing.T) {
-	ctx := context.Background()
-	store, err := local.NewStore(t.TempDir())
-	require.NoError(t, err)
-
-	write := func(mediaType string, v any) ocispec.Descriptor {
-		data, err := json.Marshal(v)
-		require.NoError(t, err)
-		desc := ocispec.Descriptor{MediaType: mediaType, Digest: digest.FromBytes(data), Size: int64(len(data))}
-		require.NoError(t, content.WriteBlob(ctx, store, desc.Digest.String(), bytes.NewReader(data), desc))
-		return desc
-	}
-	manifest := func(p ocispec.Platform) ocispec.Descriptor {
-		config := write(ocispec.MediaTypeImageConfig, ocispec.Image{Platform: p})
-		return write(ocispec.MediaTypeImageManifest, ocispec.Manifest{
-			SchemaVersion: 2,
-			MediaType:     ocispec.MediaTypeImageManifest,
-			Config:        config,
-			Layers:        []ocispec.Descriptor{},
-		})
-	}
-	index := func(entries ...ocispec.Descriptor) ocispec.Descriptor {
-		return write(ocispec.MediaTypeImageIndex, ocispec.Index{
-			SchemaVersion: 2,
-			MediaType:     ocispec.MediaTypeImageIndex,
-			Manifests:     entries,
-		})
-	}
-	withPlatform := func(desc ocispec.Descriptor, p ocispec.Platform) ocispec.Descriptor {
-		desc.Platform = &p
-		return desc
-	}
-
-	amd64 := ocispec.Platform{OS: "linux", Architecture: "amd64"}
-	arm64 := ocispec.Platform{OS: "linux", Architecture: "arm64"}
-	armv7 := ocispec.Platform{OS: "linux", Architecture: "arm", Variant: "v7"}
-	i386 := ocispec.Platform{OS: "linux", Architecture: "386"}
-
-	amd64Manifest := manifest(amd64)
-	arm64Manifest := manifest(arm64)
-
-	for _, tc := range []struct {
-		name string
-		root ocispec.Descriptor
-		want ocispec.Platform
-		pick ocispec.Descriptor
-	}{
-		{name: "single manifest", root: amd64Manifest, want: amd64, pick: amd64Manifest},
-		{name: "single manifest of another platform", root: amd64Manifest, want: arm64},
-		{name: "entries without platform", root: index(arm64Manifest, amd64Manifest), want: amd64, pick: amd64Manifest},
-		{name: "entry with a false platform", root: index(withPlatform(arm64Manifest, amd64)), want: amd64},
-		{name: "no fallback to arm", root: index(withPlatform(manifest(armv7), armv7)), want: arm64},
-		{name: "no fallback to 386", root: index(withPlatform(manifest(i386), i386)), want: amd64},
-	} {
-		t.Run(tc.name, func(t *testing.T) {
-			desc, config, err := pickOCIManifest(ctx, store, tc.root, tc.want)
-			if tc.pick.Digest == "" {
-				require.ErrorIs(t, err, errdefs.ErrNotFound)
-				return
-			}
-			require.NoError(t, err)
-			require.Equal(t, tc.pick.Digest, desc.Digest)
-			require.Equal(t, tc.want.Architecture, config.Architecture)
-		})
-	}
+	require.Equal(t, "a", readCpioInitrd(t, imgs[1])["a"])
 }
