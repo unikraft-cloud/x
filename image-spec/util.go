@@ -16,6 +16,7 @@ import (
 	"github.com/containerd/containerd/v2/core/remotes/docker"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/platforms"
+	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
@@ -104,18 +105,23 @@ func ManifestConfig(ctx context.Context, provider content.Provider, desc ocispec
 
 // manifestMatches reports whether platform matches the manifest desc: its platform, else the platform of its config.
 func manifestMatches(ctx context.Context, provider content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) (bool, error) {
+	p, err := manifestPlatform(ctx, provider, desc)
+	if err != nil {
+		return false, err
+	}
+	return platform.Match(p), nil
+}
+
+// manifestPlatform returns the platform of the manifest desc: its own, else the platform of its config.
+func manifestPlatform(ctx context.Context, provider content.Provider, desc ocispec.Descriptor) (ocispec.Platform, error) {
 	if desc.Platform != nil {
-		return platform.Match(*desc.Platform), nil
+		return *desc.Platform, nil
 	}
 	manifest, err := readManifest(ctx, provider, desc)
 	if err != nil {
-		return false, err
+		return ocispec.Platform{}, err
 	}
-	imagePlatform, err := ConfigPlatform(ctx, provider, manifest.Config)
-	if err != nil {
-		return false, err
-	}
-	return platform.Match(imagePlatform), nil
+	return ConfigPlatform(ctx, provider, manifest.Config)
 }
 
 // ManifestDescriptors is like Manifests, but returns the descriptors of the
@@ -123,19 +129,21 @@ func manifestMatches(ctx context.Context, provider content.Provider, desc ocispe
 func ManifestDescriptors(ctx context.Context, provider content.Provider, image ocispec.Descriptor, platform platforms.MatchComparer) ([]ocispec.Descriptor, error) {
 	var (
 		m        []ocispec.Descriptor
+		plats    = map[digest.Digest]ocispec.Platform{}
 		wasIndex bool
 	)
 
 	if err := images.Walk(ctx, images.HandlerFunc(func(ctx context.Context, desc ocispec.Descriptor) ([]ocispec.Descriptor, error) {
 		if images.IsManifestType(desc.MediaType) {
 			if desc.Digest != image.Digest && platform != nil {
-				ok, err := manifestMatches(ctx, provider, desc, platform)
+				p, err := manifestPlatform(ctx, provider, desc)
 				if err != nil {
 					return nil, err
 				}
-				if !ok {
+				if !platform.Match(p) {
 					return nil, nil
 				}
+				plats[desc.Digest] = p
 			}
 
 			m = append(m, desc)
@@ -163,16 +171,6 @@ func ManifestDescriptors(ctx context.Context, provider content.Provider, image o
 				}
 			}
 
-			sort.SliceStable(descs, func(i, j int) bool {
-				if descs[i].Platform == nil {
-					return false
-				}
-				if descs[j].Platform == nil {
-					return true
-				}
-				return platform.Less(*descs[i].Platform, *descs[j].Platform)
-			})
-
 			wasIndex = true
 
 			return descs, nil
@@ -190,6 +188,14 @@ func ManifestDescriptors(ctx context.Context, provider content.Provider, image o
 		return nil, err
 	}
 
+	// One sort over all the manifests, so that one without a platform in its index, or in a nested index, takes its place.
+	if platform != nil {
+		sort.SliceStable(m, func(i, j int) bool {
+			pi, iok := plats[m[i].Digest]
+			pj, jok := plats[m[j].Digest]
+			return iok && (!jok || platform.Less(pi, pj))
+		})
+	}
 	return m, nil
 }
 
