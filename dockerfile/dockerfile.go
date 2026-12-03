@@ -3,7 +3,8 @@
 // Licensed under the BSD-3-Clause License (the "License").
 // You may not use this file except in compliance with the License.
 
-// Package dockerfile reads the images that a Dockerfile builds from.
+// Package dockerfile reads the images that a Dockerfile builds from, and
+// every image that a build of it pulls.
 //
 // It resolves them as dockerfile2llb does, so a Dockerfile of one FROM line
 // can carry an image for Dependabot to bump, and the code that uses it can
@@ -14,9 +15,11 @@ import (
 	"bytes"
 	// go-digest can only parse a digest whose hash is linked in.
 	_ "crypto/sha256"
+	"errors"
 	"fmt"
 	"maps"
 	"slices"
+	"strconv"
 	"strings"
 
 	"github.com/distribution/reference"
@@ -27,11 +30,80 @@ import (
 
 const scratch = "scratch"
 
+// Option adjusts how Images and Pulls read a Dockerfile.
+type Option func(*options)
+
+type options struct {
+	buildArgs map[string]string
+}
+
+// WithBuildArgs sets the values of the ARGs before the first FROM, as
+// docker build --build-arg does. An ARG that isn't declared is ignored.
+func WithBuildArgs(args map[string]string) Option {
+	return func(o *options) { o.buildArgs = args }
+}
+
 // Images returns the images that the stages of dt build from, in order, as
 // normalized references such as docker.io/library/alpine:latest. A stage
 // from scratch or from an earlier stage has no image. An ARG before the
-// first FROM expands to its default.
-func Images(dt []byte) ([]string, error) {
+// first FROM expands to its default, unless WithBuildArgs sets it.
+func Images(dt []byte, opts ...Option) ([]string, error) {
+	refs, err := read(dt, false, opts)
+	if err != nil {
+		return nil, err
+	}
+	images := make([]string, 0, len(refs))
+	for _, ref := range refs {
+		image, err := normalize(ref)
+		if err != nil {
+			return nil, err
+		}
+		images = append(images, image)
+	}
+	return images, nil
+}
+
+// Pulls returns every image that a build of dt pulls, normalized as Images
+// does, in order and without repeats: the frontend of its syntax directive,
+// and each FROM, COPY --from and RUN --mount from= that isn't scratch or a
+// stage. An image that doesn't parse is reported in the error, alongside the
+// images that do.
+func Pulls(dt []byte, opts ...Option) ([]string, error) {
+	refs, err := read(dt, true, opts)
+	if err != nil {
+		return nil, err
+	}
+	var images []string
+	var errs []error
+	for _, ref := range refs {
+		image, err := normalize(ref)
+		if err != nil {
+			errs = append(errs, err)
+			continue
+		}
+		if !slices.Contains(images, image) {
+			images = append(images, image)
+		}
+	}
+	return images, errors.Join(errs...)
+}
+
+func normalize(image string) (string, error) {
+	ref, err := reference.ParseNormalizedNamed(image)
+	if err != nil {
+		return "", fmt.Errorf("parsing %q: %w", image, err)
+	}
+	return reference.TagNameOnly(ref).String(), nil
+}
+
+// read returns the images that the stages of dt build from, and with pulls,
+// the rest of the images that a build of it pulls, as written.
+func read(dt []byte, pulls bool, opts []Option) ([]string, error) {
+	var o options
+	for _, opt := range opts {
+		opt(&o)
+	}
+
 	res, err := parser.Parse(bytes.NewReader(dt))
 	if err != nil {
 		return nil, err
@@ -45,6 +117,10 @@ func Images(dt []byte) ([]string, error) {
 	globals := args{}
 	for _, cmd := range metaArgs {
 		for _, kv := range cmd.Args {
+			if v, ok := o.buildArgs[kv.Key]; ok {
+				globals[kv.Key] = v
+				continue
+			}
 			if kv.Value == nil {
 				continue
 			}
@@ -56,8 +132,25 @@ func Images(dt []byte) ([]string, error) {
 		}
 	}
 
-	var images []string
-	named := map[string]bool{}
+	var refs []string
+	pull := func(ref string) {
+		if ref != scratch {
+			refs = append(refs, ref)
+		}
+	}
+	if syntax, _, _, ok := parser.DetectSyntax(dt); ok && pulls {
+		pull(syntax)
+	}
+
+	// Like dockerfile2llb, FROM sees only earlier stages and matches their
+	// names case-sensitively, but COPY and RUN --mount see every stage.
+	earlier := map[string]bool{}
+	all := map[string]bool{}
+	for _, st := range stages {
+		if st.Name != "" {
+			all[strings.ToLower(st.Name)] = true
+		}
+	}
 	for _, st := range stages {
 		base, err := lex.ProcessWordWithMatches(st.BaseName, globals)
 		if err != nil {
@@ -66,19 +159,35 @@ func Images(dt []byte) ([]string, error) {
 		if base.Result == "" {
 			return nil, fmt.Errorf("base name (%s) should not be blank", st.BaseName)
 		}
-		// Like dockerfile2llb, stage names are lowercased but the base isn't.
-		if base.Result != scratch && !named[base.Result] {
-			ref, err := reference.ParseNormalizedNamed(base.Result)
-			if err != nil {
-				return nil, fmt.Errorf("parsing %q: %w", base.Result, err)
-			}
-			images = append(images, reference.TagNameOnly(ref).String())
+		if !earlier[base.Result] {
+			pull(base.Result)
 		}
 		if st.Name != "" {
-			named[strings.ToLower(st.Name)] = true
+			earlier[strings.ToLower(st.Name)] = true
+		}
+		if !pulls {
+			continue
+		}
+
+		for _, cmd := range st.Commands {
+			switch cmd := cmd.(type) {
+			case *instructions.CopyCommand:
+				if cmd.From == "" || all[strings.ToLower(cmd.From)] {
+					continue
+				}
+				if _, err := strconv.Atoi(cmd.From); err != nil {
+					pull(cmd.From)
+				}
+			case *instructions.RunCommand:
+				for _, m := range instructions.GetMounts(cmd) {
+					if m.From != "" && !all[strings.ToLower(m.From)] {
+						pull(m.From)
+					}
+				}
+			}
 		}
 	}
-	return images, nil
+	return refs, nil
 }
 
 // Image returns the only image that dt builds from.
