@@ -6,53 +6,21 @@
 package buildfs
 
 import (
-	"bytes"
-	"compress/gzip"
-	"io"
 	"io/fs"
 
 	"github.com/unikraft/go-archivefs/tarfs"
+
+	"unikraft.com/x/compress"
 )
 
-type Readable interface {
-	io.Reader
-	io.ReaderAt
-}
-
-// TarballFS opens a tarball (optionally gzip-compressed) as an fs.FS.
+// TarballFS opens a tarball (optionally gzip or zstd compressed) as an fs.FS.
 // Unsupported tar entry types such as device nodes and FIFOs are represented
 // in the filesystem but cannot be read as regular files. The returned
 // filesystem implements fs.ReadLinkFS.
-func TarballFS(source Readable) (fs.FS, error) {
-	source, err := MaybeGunzip(source)
+func TarballFS(source compress.ReaderAt) (fs.FS, error) {
+	source, err := compress.MaybeDecompressAt(source)
 	if err != nil {
 		return nil, err
 	}
 	return tarfs.Open(source)
-}
-
-// MaybeGunzip returns a ReaderAt over the decompressed content if source is
-// gzip-compressed, or the original source unchanged otherwise.
-func MaybeGunzip(source Readable) (Readable, error) {
-	// Read the first two bytes to check the gzip magic number.
-	var magic [2]byte
-	if _, err := source.ReadAt(magic[:], 0); err != nil {
-		return source, nil
-	}
-	if magic[0] != 0x1f || magic[1] != 0x8b {
-		return source, nil
-	}
-
-	r := io.NewSectionReader(source, 0, 1<<63-1)
-	gz, err := gzip.NewReader(r)
-	if err != nil {
-		return nil, err
-	}
-	defer gz.Close()
-
-	data, err := io.ReadAll(gz)
-	if err != nil {
-		return nil, err
-	}
-	return bytes.NewReader(data), nil
 }
