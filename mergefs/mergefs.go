@@ -7,8 +7,10 @@ package mergefs
 
 import (
 	"context"
+	"errors"
 	"io"
 	"io/fs"
+	"math"
 	"os"
 	"time"
 )
@@ -21,10 +23,25 @@ type Layer func() (io.ReadCloser, error)
 type Option func(*options)
 
 type options struct {
-	spoolDir  string
-	spoolFile *os.File // for tests
-	inMemory  bool
+	spoolDir   string
+	spoolFile  *os.File // for tests
+	inMemory   bool
+	maxSize    int64
+	maxMeta    int64
+	maxEntries int64
+	maxRead    int64
 }
+
+var (
+	// ErrTooLarge is the error of Merge when the file data is larger than WithMaxSize allows.
+	ErrTooLarge = errors.New("rootfs is too large")
+	// ErrMetaTooLarge is the error of Merge when the metadata is larger than WithMaxMetaSize allows.
+	ErrMetaTooLarge = errors.New("metadata of the rootfs is too large")
+	// ErrTooManyEntries is the error of Merge when the layers have more entries than WithMaxEntries allows.
+	ErrTooManyEntries = errors.New("rootfs has too many entries")
+	// ErrLayersTooLarge is the error of Merge when it reads more from the layers than WithMaxReadSize allows.
+	ErrLayersTooLarge = errors.New("layers are too large")
+)
 
 // WithSpoolDir sets the directory of the temporary files of Merge: the spool
 // and the scratch file. The default is os.TempDir().
@@ -32,6 +49,47 @@ func WithSpoolDir(dir string) Option { return func(o *options) { o.spoolDir = di
 
 // InMemory keeps the file data in memory and not in temporary files.
 func InMemory() Option { return func(o *options) { o.inMemory = true } }
+
+// WithMaxSize makes Merge fail with ErrTooLarge when it holds more than n
+// bytes of file data at once, on disk or in memory.
+func WithMaxSize(n int64) Option { return func(o *options) { o.maxSize = n } }
+
+// WithMaxMetaSize makes Merge fail with ErrMetaTooLarge when the names, xattrs
+// and link targets of the entries, which stay in memory, add up to more than n
+// bytes.
+func WithMaxMetaSize(n int64) Option { return func(o *options) { o.maxMeta = n } }
+
+// WithMaxEntries makes Merge fail with ErrTooManyEntries when the layers hold
+// more than n entries, counting the directories that their paths imply.
+func WithMaxEntries(n int64) Option { return func(o *options) { o.maxEntries = n } }
+
+// WithMaxReadSize makes Merge fail with ErrLayersTooLarge when it reads more
+// than n bytes from the uncompressed layers, all of them together.
+func WithMaxReadSize(n int64) Option { return func(o *options) { o.maxRead = n } }
+
+const (
+	// readOverhead is what the layers may hold besides the file data that
+	// WithLimits allows: headers, padding and data after each archive.
+	readOverhead      = 64 << 20
+	defaultMaxMeta    = 256 << 20
+	defaultMaxEntries = 1_000_000
+)
+
+// WithLimits sets every limit for a rootfs of at most size bytes of file
+// data: WithMaxSize(size), WithMaxReadSize of twice that plus 64 MiB,
+// WithMaxMetaSize(256 MiB) and WithMaxEntries(1,000,000). An option after it
+// overrides one of these.
+func WithLimits(size int64) Option {
+	return func(o *options) {
+		o.maxSize = size
+		o.maxRead = math.MaxInt64
+		if size <= (math.MaxInt64-readOverhead)/2 {
+			o.maxRead = 2*size + readOverhead
+		}
+		o.maxMeta = defaultMaxMeta
+		o.maxEntries = defaultMaxEntries
+	}
+}
 
 // Inode is the FileInfo.Sys() value of all entries. Hard links share one
 // Inode, and its getters match the go-archivefs interfaces.
