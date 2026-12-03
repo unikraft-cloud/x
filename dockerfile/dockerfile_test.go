@@ -15,9 +15,11 @@ import (
 const digest = "sha256:82f6ff4a7f982960c8aa51617fea3aabc485df6e55cce80d22deb1de36f1bc3c"
 
 func TestImages(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		dockerfile string
+		buildArgs  map[string]string
 		want       []string
 	}{
 		{
@@ -70,10 +72,34 @@ func TestImages(t *testing.T) {
 			dockerfile: "# syntax=docker/dockerfile:1\n# an image\nFROM \\\n  alpine:3.22\n",
 			want:       []string{"docker.io/library/alpine:3.22"},
 		},
+		{
+			name:       "pulls are not stages",
+			dockerfile: "FROM alpine:3.22\nCOPY --from=busybox:1 / /\nRUN --mount=from=golang:1.27,target=/g true\n",
+			want:       []string{"docker.io/library/alpine:3.22"},
+		},
+		{
+			name:       "build arg",
+			dockerfile: "ARG IMAGE=alpine:3.22\nFROM $IMAGE\n",
+			buildArgs:  map[string]string{"IMAGE": "debian:bookworm"},
+			want:       []string{"docker.io/library/debian:bookworm"},
+		},
+		{
+			name:       "build arg without default",
+			dockerfile: "ARG IMAGE\nFROM $IMAGE\n",
+			buildArgs:  map[string]string{"IMAGE": "alpine:3.22"},
+			want:       []string{"docker.io/library/alpine:3.22"},
+		},
+		{
+			name:       "build arg not declared",
+			dockerfile: "FROM alpine:3.22\n",
+			buildArgs:  map[string]string{"IMAGE": "debian:bookworm"},
+			want:       []string{"docker.io/library/alpine:3.22"},
+		},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := Images([]byte(tt.dockerfile))
+			t.Parallel()
+			got, err := Images([]byte(tt.dockerfile), WithBuildArgs(tt.buildArgs))
 			require.NoError(t, err)
 			assert.Equal(t, tt.want, got)
 		})
@@ -81,6 +107,7 @@ func TestImages(t *testing.T) {
 }
 
 func TestImagesErrors(t *testing.T) {
+	t.Parallel()
 	tests := []struct {
 		name       string
 		dockerfile string
@@ -92,13 +119,77 @@ func TestImagesErrors(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
 			_, err := Images([]byte(tt.dockerfile))
+			require.Error(t, err)
+			_, err = Pulls([]byte(tt.dockerfile))
 			require.Error(t, err)
 		})
 	}
 }
 
+func TestPulls(t *testing.T) {
+	t.Parallel()
+	tests := []struct {
+		name       string
+		dockerfile string
+		want       []string
+	}{
+		{
+			name:       "from",
+			dockerfile: "FROM golang:1.27.3 AS build\nFROM build\nFROM scratch\n",
+			want:       []string{"docker.io/library/golang:1.27.3"},
+		},
+		{
+			name:       "repeated",
+			dockerfile: "FROM busybox\nFROM busybox:latest\nCOPY --from=busybox / /\n",
+			want:       []string{"docker.io/library/busybox:latest"},
+		},
+		{
+			name: "copy from",
+			dockerfile: "FROM alpine:3.22 AS Base\n" +
+				"COPY --from=busybox:1 /bin/sh /sh\n" +
+				"COPY --from=base / /\n" +
+				"COPY --from=0 / /\n" +
+				"COPY --from=scratch / /\n",
+			want: []string{"docker.io/library/alpine:3.22", "docker.io/library/busybox:1"},
+		},
+		{
+			name:       "copy from later stage",
+			dockerfile: "FROM alpine:3.22\nCOPY --from=later / /\nFROM debian:bookworm AS later\n",
+			want:       []string{"docker.io/library/alpine:3.22", "docker.io/library/debian:bookworm"},
+		},
+		{
+			name: "mount from",
+			dockerfile: "FROM alpine:3.22 AS base\n" +
+				"RUN --mount=type=bind,from=golang:1.27,target=/g --mount=from=BASE,target=/b --mount=type=cache,target=/c true\n",
+			want: []string{"docker.io/library/alpine:3.22", "docker.io/library/golang:1.27"},
+		},
+		{
+			name:       "syntax",
+			dockerfile: "# syntax=docker/dockerfile:1@" + digest + "\nFROM alpine:3.22\n",
+			want:       []string{"docker.io/docker/dockerfile:1@" + digest, "docker.io/library/alpine:3.22"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+			got, err := Pulls([]byte(tt.dockerfile))
+			require.NoError(t, err)
+			assert.Equal(t, tt.want, got)
+		})
+	}
+}
+
+func TestPullsBadReference(t *testing.T) {
+	t.Parallel()
+	got, err := Pulls([]byte("FROM Alpine:3\nFROM busybox:1\n"))
+	require.ErrorContains(t, err, `"Alpine:3"`)
+	assert.Equal(t, []string{"docker.io/library/busybox:1"}, got)
+}
+
 func TestImage(t *testing.T) {
+	t.Parallel()
 	got, err := Image([]byte("FROM registry:3.1.2@" + digest + "\n"))
 	require.NoError(t, err)
 	assert.Equal(t, "docker.io/library/registry:3.1.2@"+digest, got)
