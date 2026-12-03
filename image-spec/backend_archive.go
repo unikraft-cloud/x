@@ -39,91 +39,91 @@ import (
 
 // LoadTarball loads an image from a tarball (OCI or Docker format), from desc
 // if it is set, or else as LoadTarballNamed does with no tag.
-func LoadTarball(ctx context.Context, tarballPath string, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
-	return loadTarballFile(ctx, tarballPath, "", desc, platform)
+func LoadTarball(ctx context.Context, tarballPath string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
+	return loadTarballFile(ctx, tarballPath, "", desc, platform, opts...)
 }
 
 // LoadTarballNamed loads the image that tag names in the index.json of a
 // tarball (OCI or Docker format), as for a layout. Without a tag, that is its
 // only image, or else the one tagged latest.
-func LoadTarballNamed(ctx context.Context, tarballPath string, tag string, platform platforms.MatchComparer) (*Image, error) {
-	return loadTarballFile(ctx, tarballPath, tag, ocispec.Descriptor{}, platform)
+func LoadTarballNamed(ctx context.Context, tarballPath string, tag string, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
+	return loadTarballFile(ctx, tarballPath, tag, ocispec.Descriptor{}, platform, opts...)
 }
 
 // LoadAllTarballs loads the images of every platform from a tarball (OCI or
 // Docker format), under the one root that LoadTarball loads from, and not
 // every image the tarball lists. The images share one temporary store, which
 // stays until all of them are closed.
-func LoadAllTarballs(ctx context.Context, tarballPath string, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
-	return loadAllTarballsFile(ctx, tarballPath, "", desc, platform)
+func LoadAllTarballs(ctx context.Context, tarballPath string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
+	return loadAllTarballsFile(ctx, tarballPath, "", desc, platform, opts...)
 }
 
 // LoadAllTarballsNamed loads the images of every platform from a tarball (OCI
 // or Docker format), under the one root that LoadTarballNamed loads from. The
 // images share one temporary store, which stays until all of them are closed.
-func LoadAllTarballsNamed(ctx context.Context, tarballPath string, tag string, platform platforms.MatchComparer) ([]*Image, error) {
-	return loadAllTarballsFile(ctx, tarballPath, tag, ocispec.Descriptor{}, platform)
+func LoadAllTarballsNamed(ctx context.Context, tarballPath string, tag string, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
+	return loadAllTarballsFile(ctx, tarballPath, tag, ocispec.Descriptor{}, platform, opts...)
 }
 
 // LoadTarballReader loads an image from a tarball reader (OCI or Docker
 // format), as LoadTarball does.
-func LoadTarballReader(ctx context.Context, r io.Reader, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
-	return loadTarball(ctx, r, "", desc, platform)
+func LoadTarballReader(ctx context.Context, r io.Reader, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
+	return loadTarball(ctx, r, "", desc, platform, opts...)
 }
 
 // LoadTarballReaderNamed loads an image from a tarball reader (OCI or Docker
 // format), as LoadTarballNamed does.
-func LoadTarballReaderNamed(ctx context.Context, r io.Reader, tag string, platform platforms.MatchComparer) (*Image, error) {
-	return loadTarball(ctx, r, tag, ocispec.Descriptor{}, platform)
+func LoadTarballReaderNamed(ctx context.Context, r io.Reader, tag string, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
+	return loadTarball(ctx, r, tag, ocispec.Descriptor{}, platform, opts...)
 }
 
 // LoadAllTarballReaders loads the images of every platform from a tarball
 // reader (OCI or Docker format), as LoadAllTarballs does.
-func LoadAllTarballReaders(ctx context.Context, r io.Reader, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
-	return loadAllTarballs(ctx, r, "", desc, platform)
+func LoadAllTarballReaders(ctx context.Context, r io.Reader, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
+	return loadAllTarballs(ctx, r, "", desc, platform, opts...)
 }
 
 // LoadAllTarballReadersNamed loads the images of every platform from a tarball
 // reader (OCI or Docker format), as LoadAllTarballsNamed does.
-func LoadAllTarballReadersNamed(ctx context.Context, r io.Reader, tag string, platform platforms.MatchComparer) ([]*Image, error) {
-	return loadAllTarballs(ctx, r, tag, ocispec.Descriptor{}, platform)
+func LoadAllTarballReadersNamed(ctx context.Context, r io.Reader, tag string, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
+	return loadAllTarballs(ctx, r, tag, ocispec.Descriptor{}, platform, opts...)
 }
 
-func loadTarballFile(ctx context.Context, tarballPath string, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
+func loadTarballFile(ctx context.Context, tarballPath string, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	f, err := os.Open(tarballPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open tarball: %w", err)
 	}
 	defer f.Close()
 
-	img, err := loadTarball(ctx, f, tag, desc, platform)
+	img, err := loadTarball(ctx, f, tag, desc, platform, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("tarball %q: %w", tarballPath, err)
 	}
 	return img, nil
 }
 
-func loadAllTarballsFile(ctx context.Context, tarballPath string, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
+func loadAllTarballsFile(ctx context.Context, tarballPath string, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	f, err := os.Open(tarballPath)
 	if err != nil {
 		return nil, fmt.Errorf("failed to open tarball: %w", err)
 	}
 	defer f.Close()
 
-	imgs, err := loadAllTarballs(ctx, f, tag, desc, platform)
+	imgs, err := loadAllTarballs(ctx, f, tag, desc, platform, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("tarball %q: %w", tarballPath, err)
 	}
 	return imgs, nil
 }
 
-func loadTarball(ctx context.Context, r io.Reader, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
+func loadTarball(ctx context.Context, r io.Reader, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	store, root, cleanup, err := importTarball(ctx, r, tag, desc)
 	if err != nil {
 		return nil, err
 	}
 
-	img, err := LoadContent(ctx, store, root, platform)
+	img, err := LoadContent(ctx, store, root, platform, opts...)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("failed to load image from imported tarball: %w", err), cleanup())
 	}
@@ -131,13 +131,13 @@ func loadTarball(ctx context.Context, r io.Reader, tag string, desc ocispec.Desc
 	return img, nil
 }
 
-func loadAllTarballs(ctx context.Context, r io.Reader, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
+func loadAllTarballs(ctx context.Context, r io.Reader, tag string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	store, root, cleanup, err := importTarball(ctx, r, tag, desc)
 	if err != nil {
 		return nil, err
 	}
 
-	imgs, err := LoadAllContent(ctx, store, root, platform)
+	imgs, err := LoadAllContent(ctx, store, root, platform, opts...)
 	if err != nil {
 		return nil, errors.Join(fmt.Errorf("failed to load images from imported tarball: %w", err), cleanup())
 	}

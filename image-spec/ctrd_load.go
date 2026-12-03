@@ -22,7 +22,12 @@ import (
 	"golang.org/x/sync/errgroup"
 )
 
-func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
+// LoadOpt is an option of a load.
+type LoadOpt func(*loadOptions)
+
+type loadOptions struct{}
+
+func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	mfsts, err := ManifestDescriptors(ctx, store, desc, ignoringOSFeatures(platform))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
@@ -39,7 +44,7 @@ func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descr
 	return img, nil
 }
 
-func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
+func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	mfsts, err := ManifestDescriptors(ctx, store, desc, ignoringOSFeatures(platform))
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
