@@ -18,12 +18,11 @@ import (
 	"strings"
 
 	"github.com/containerd/platforms"
-	"github.com/klauspost/compress/gzip"
 	"github.com/klauspost/compress/zlib"
-	"github.com/klauspost/compress/zstd"
 	"github.com/opencontainers/go-digest"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 
+	"unikraft.com/x/compress"
 	"unikraft.com/x/image-spec/reference"
 	"unikraft.com/x/image-spec/schemes"
 	xio "unikraft.com/x/io"
@@ -324,17 +323,17 @@ func decodeContent(contentEncoding string, r io.Reader) (io.ReadCloser, error) {
 		switch strings.TrimSpace(encoding) {
 		case "", "identity":
 		case "gzip":
-			g, err := gzip.NewReader(rc)
+			g, err := compress.NewReader(compress.Gzip, rc)
 			if err != nil {
 				return nil, fmt.Errorf("decoding gzip content: %w", err)
 			}
 			rc = g
 		case "zstd":
-			z, err := zstd.NewReader(rc)
+			z, err := compress.NewReader(compress.Zstd, rc)
 			if err != nil {
 				return nil, fmt.Errorf("decoding zstd content: %w", err)
 			}
-			rc = z.IOReadCloser()
+			rc = z
 		case "deflate":
 			z, err := zlib.NewReader(rc)
 			if err != nil {

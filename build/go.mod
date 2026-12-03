@@ -10,6 +10,7 @@ require (
 	github.com/docker/cli v29.9.3+incompatible
 	github.com/google/go-containerregistry v0.22.1
 	github.com/in-toto/in-toto-golang v0.11.0
+	github.com/klauspost/compress v1.20.4
 	github.com/moby/buildkit v0.34.2
 	github.com/opencontainers/go-digest v1.0.0
 	github.com/opencontainers/image-spec v1.1.1
@@ -21,6 +22,7 @@ require (
 	golang.org/x/mod v0.43.0
 	google.golang.org/grpc v1.85.0
 	unikraft.com/x/buildkit v0.0.0-20261104124328-5c22d4e1ce0f
+	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860
 	unikraft.com/x/dockerfile v0.0.0-20261117112737-6700b805fc2e
 	unikraft.com/x/image-spec v0.0.0-20260930145451-e11e6b4df7f4
 	unikraft.com/x/integration v0.0.0-20261029083025-f2d161e6abc8
@@ -63,7 +65,6 @@ require (
 	github.com/hashicorp/go-cleanhttp v0.5.2 // indirect
 	github.com/in-toto/attestation v1.2.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
-	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
@@ -115,6 +116,7 @@ require (
 
 replace (
 	unikraft.com/x/buildkit => ../buildkit
+	unikraft.com/x/compress => ../compress
 	unikraft.com/x/dockerfile => ../dockerfile
 	unikraft.com/x/image-spec => ../image-spec
 	unikraft.com/x/integration => ../integration

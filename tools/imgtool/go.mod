@@ -2,7 +2,10 @@ module github.com/unikraft-cloud/x/tools/imgtool
 
 go 1.27.4
 
-replace unikraft.com/x/image-spec => ../../image-spec
+replace (
+	unikraft.com/x/compress => ../../compress
+	unikraft.com/x/image-spec => ../../image-spec
+)
 
 require (
 	github.com/alecthomas/kong v1.17.0
@@ -57,5 +60,6 @@ require (
 	google.golang.org/grpc v1.85.0 // indirect
 	google.golang.org/protobuf v1.36.12 // indirect
 	gotest.tools/v3 v3.5.2 // indirect
+	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860 // indirect
 	unikraft.com/x/io v0.0.0-20261013095502-1607ff4bc624 // indirect
 )

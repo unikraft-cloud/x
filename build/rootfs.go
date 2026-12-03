@@ -37,6 +37,7 @@ import (
 	"github.com/moby/buildkit/util/contentutil"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/tonistiigi/fsutil"
+	"unikraft.com/x/compress"
 	imagespec "unikraft.com/x/image-spec"
 	"unikraft.com/x/image-spec/schemes"
 
@@ -113,7 +114,7 @@ func DetectSourceType(path string) (kraftfile.SourceType, error) {
 		}
 		if f, err := os.Open(path); err == nil {
 			defer f.Close()
-			r, err := buildfs.MaybeGunzip(f)
+			r, err := compress.MaybeDecompressAt(f)
 			if err != nil {
 				return "", nil
 			}

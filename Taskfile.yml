@@ -82,6 +82,7 @@ tasks:
       modules:
       - ./buildkit
       - ./colors
+      - ./compress
       - ./filters
       - ./fingerprint
       - ./guesstermwidth
@@ -115,6 +116,7 @@ tasks:
       - ./build
       - ./buildkit
       - ./colors
+      - ./compress
       - ./filters
       - ./fingerprint
       - ./guesstermwidth
