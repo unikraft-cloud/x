@@ -80,7 +80,7 @@ import (
 {{- end}}
 {{- end}}
 {{- end}}
-{{- if $op.Responses}}
+{{- if and $op.Responses (not (responseRawContentType $op))}}
 {{- $defaultResp := $op.Responses.Default}}
 {{- if not $defaultResp}}{{- $defaultResp = $op.Responses.Status 200}}{{- end}}
 {{- if and $defaultResp $defaultResp.Value}}
@@ -199,6 +199,7 @@ type {{$serviceName}} interface {
 {{- end}}
 {{- end}}
 {{- end}}
+{{- $rawContentType := responseRawContentType $op}}
 {{- if $op.Description}}
 	// {{wrapComment $op.Description 77 "\t// "}}
 {{- end}}
@@ -220,7 +221,7 @@ type {{$serviceName}} interface {
 	{{$op.OperationID}}(g *gin.Context
 {{- range $pathParams}}, {{camelcase .Name}} {{paramToGoType .}}{{end}}
 {{- if $hasRequestBody}}, req {{if $requestBodyIsArray}}[]*{{$qualifiedReqType}}{{else}}*{{$qualifiedReqType}}{{end}}{{end}}
-{{- range $queryParams}}{{- $pt := paramToGoType .}}{{- $ptPkg := getTypePackage .}}{{- if $ptPkg}}{{- $pt = regexReplaceAll "([A-Z]\\w+)$" $pt (printf "%s.${1}" $ptPkg)}}{{- end}}, {{camelcase .Name}} {{if and (not .Required) (not (hasPrefix "[]" $pt))}}*{{end}}{{$pt}}{{end}}) ({{if $wrapResponse}}*{{$respPrefix}}Response[{{if $responseHasData}}{{$qualifiedRespType}}Data{{else}}any{{end}}]{{else}}{{if $qualifiedRespType}}*{{$qualifiedRespType}}{{else}}any{{end}}{{end}}, int, error)
+{{- range $queryParams}}{{- $pt := paramToGoType .}}{{- $ptPkg := getTypePackage .}}{{- if $ptPkg}}{{- $pt = regexReplaceAll "([A-Z]\\w+)$" $pt (printf "%s.${1}" $ptPkg)}}{{- end}}, {{camelcase .Name}} {{if and (not .Required) (not (hasPrefix "[]" $pt))}}*{{end}}{{$pt}}{{end}}) ({{if $rawContentType}}io.Reader{{else if $wrapResponse}}*{{$respPrefix}}Response[{{if $responseHasData}}{{$qualifiedRespType}}Data{{else}}any{{end}}]{{else}}{{if $qualifiedRespType}}*{{$qualifiedRespType}}{{else}}any{{end}}{{end}}, int, error)
 {{- end}}
 {{- end}}
 {{- end}}
@@ -517,7 +518,8 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 {{- if $hasRequestBody}}{{if $requestBodyIsArray}}, body{{else}}, &req{{end}}{{end}}
 {{- range $queryParams}},
 		query.{{pascalcase .Name}}{{end}})
-{{- if $wrapResponse}}
+{{- $rawContentType := responseRawContentType $op}}
+{{- if and $wrapResponse (not $rawContentType)}}
 	if resp != nil {
 		resp.OpTimeUs = uint64(time.Since(now).Microseconds())
 	}
@@ -528,11 +530,25 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 		} else {
 			{{template "serviceErrorJSON" (dict "Wrap" $wrapResponse "Prefix" $respPrefix)}}
 		}
+{{- /* handler.resp only shapes JSON, so a raw body bypasses it: it still sees every error. */}}
+{{- if $rawContentType}}
+		return
+	}
+	if resp == nil {
+		g.Status(code)
+		return
+	}
+	if closer, ok := resp.(io.Closer); ok {
+		defer closer.Close()
+	}
+	g.DataFromReader(code, -1, {{printf "%q" $rawContentType}}, resp, nil)
+{{- else}}
 	} else if handler.resp != nil {
 		handler.resp(g, code, resp)
 	} else {
 		g.JSON(code, resp)
 	}
+{{- end}}
 {{- end}}
 }
 {{- end}}

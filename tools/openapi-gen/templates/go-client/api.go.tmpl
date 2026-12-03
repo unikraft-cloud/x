@@ -92,6 +92,10 @@ type {{ pascalcase $op.OperationID }}Opts struct {
 {{- end -}}
 {{- end -}}
 {{- end }}
+{{- $rawContentType := responseRawContentType $op -}}
+{{- if $rawContentType -}}
+{{- $successResp = "" -}}
+{{- end }}
 {{- /* The envelope's data type is the "...Data" sibling schema, per convention. */ -}}
 {{- $successDataType := $successResp -}}
 {{- if $successHasData -}}
@@ -134,7 +138,7 @@ func (s *{{ pascalcase $svcTag }}Service) {{ pascalcase $op.OperationID }}(ctx c
 , opts *{{ pascalcase $op.OperationID }}Opts
 {{- end -}}
 ) (
-{{- if $successResp }}*{{ if $wrapResponse }}Response[{{ $successDataType }}]{{ else }}{{ $successResp }}{{ end }}, {{ end -}}
+{{- if $rawContentType }}io.ReadCloser, {{ else if $successResp }}*{{ if $wrapResponse }}Response[{{ $successDataType }}]{{ else }}{{ $successResp }}{{ end }}, {{ end -}}
 error) {
 	pathParams := map[string]string{
 {{- range $op.Parameters }}
@@ -165,7 +169,7 @@ error) {
 	if body != nil {
 		bodyBytes, err := json.Marshal(body)
 		if err != nil {
-			return {{ if $successResp }}nil, {{ end }}fmt.Errorf("failed to marshal request body: %w", err)
+			return {{ if or $successResp $rawContentType }}nil, {{ end }}fmt.Errorf("failed to marshal request body: %w", err)
 		}
 		bodyReader = bytes.NewReader(bodyBytes)
 	}
@@ -175,8 +179,11 @@ error) {
 	req, err := s.client.newRequest(ctx, "{{ $method }}", reqPath, nil)
 {{ end -}}
 	if err != nil {
-		return {{ if $successResp }}nil, {{ end }}err
+		return {{ if or $successResp $rawContentType }}nil, {{ end }}err
 	}
+{{- if $rawContentType }}
+	req.Header.Set("Accept", {{ printf "%q" $rawContentType }})
+{{- end }}
 {{- if and $hasBody (ne $bodyContentType "application/json") }}
 	if bodyReader != nil {
 		req.Header.Set("Content-Type", "{{ $bodyContentType }}")
@@ -193,7 +200,13 @@ error) {
 {{- end }}
 {{- end }}
 {{- end }}
-{{ if $successResp }}
+{{ if $rawContentType }}
+	resp, err := s.client.doRaw(req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+{{- else if $successResp }}
 {{- if $wrapResponse }}
 	var result Response[{{ $successDataType }}]
 {{- else }}
