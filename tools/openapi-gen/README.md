@@ -236,6 +236,7 @@ These return sorted slices for deterministic output:
 | `sortedContentTypes`  | `content → []ContentEntry`    | Content entries sorted by media type      |
 | `jsonContentType`     | `content → string`            | The JSON media type of a body: `application/json`, else the first `+json` type (e.g. `application/merge-patch+json`), else `""` |
 | `jsonMedia`           | `content → *MediaType`        | The media of `jsonContentType`, or nil    |
+| `responseRawContentType` | `operation → string`       | The media type of an operation's success response (lowest 2xx, else `default`) when it is a single type that is neither JSON nor `text/event-stream`, e.g. `image/png`, else `""`. The `go-server` template has the service return such a body as an `io.Reader`, writes it as is without calling the `resp` hook, and closes it if it is an `io.Closer`. The `go-client` template returns the body unread as an `io.ReadCloser` for the caller to close |
 
 ### Text helpers
 

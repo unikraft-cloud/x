@@ -113,6 +113,31 @@ func (s *WidgetsService) GetWidget(ctx context.Context, id string) (*GetWidgetRe
 	return &result, nil
 }
 
+// GetWidgetIcon
+func (s *WidgetsService) GetWidgetIcon(ctx context.Context, id string) (io.ReadCloser, error) {
+	pathParams := map[string]string{
+		"id": fmt.Sprintf("%v", id),
+	}
+	reqPath := buildPath("/widgets/{id}/icon.png", pathParams)
+
+	q := url.Values{}
+	if len(q) > 0 {
+		reqPath = reqPath + "?" + q.Encode()
+	}
+
+	req, err := s.client.newRequest(ctx, "GET", reqPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("Accept", "image/png")
+
+	resp, err := s.client.doRaw(req)
+	if err != nil {
+		return nil, err
+	}
+	return resp.Body, nil
+}
+
 // ListWidgetsOpts contains optional parameters for ListWidgets.
 type ListWidgetsOpts struct {
 	Limit *int

@@ -139,20 +139,31 @@ func (c *Client) newRequest(ctx context.Context, method, path string, body io.Re
 
 // do executes an HTTP request and decodes the response.
 func (c *Client) do(req *http.Request, v any) (*http.Response, error) {
-	resp, err := c.httpClient.Do(req)
+	resp, err := c.doRaw(req)
 	if err != nil {
-		return nil, err
+		return resp, err
 	}
 	defer resp.Body.Close()
-
-	if resp.StatusCode >= 400 {
-		return resp, c.handleErrorResponse(resp)
-	}
 
 	if v != nil && resp.StatusCode != http.StatusNoContent {
 		if err := json.NewDecoder(resp.Body).Decode(v); err != nil {
 			return resp, fmt.Errorf("failed to decode response: %w", err)
 		}
+	}
+
+	return resp, nil
+}
+
+// doRaw executes an HTTP request and returns the response with its body unread.
+func (c *Client) doRaw(req *http.Request) (*http.Response, error) {
+	resp, err := c.httpClient.Do(req)
+	if err != nil {
+		return nil, err
+	}
+
+	if resp.StatusCode >= 400 {
+		defer resp.Body.Close()
+		return resp, c.handleErrorResponse(resp)
 	}
 
 	return resp, nil

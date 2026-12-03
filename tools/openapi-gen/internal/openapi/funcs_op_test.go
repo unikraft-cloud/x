@@ -58,3 +58,45 @@ func TestResponseJSONMedia(t *testing.T) {
 	assert.Nil(t, responseJSONMedia("404", problem))
 	assert.Same(t, notFound.Content["application/json"], responseJSONMedia("410", notFound))
 }
+
+func TestResponseRawContentType(t *testing.T) {
+	response := func(types ...string) *openapi3.ResponseRef {
+		content := openapi3.Content{}
+		for _, ct := range types {
+			content[ct] = &openapi3.MediaType{}
+		}
+		return &openapi3.ResponseRef{Value: &openapi3.Response{Content: content}}
+	}
+	envelope := response("application/json")
+	cases := []struct {
+		name      string
+		responses map[string]*openapi3.ResponseRef
+		want      string
+	}{
+		{"no responses", nil, ""},
+		{"json", map[string]*openapi3.ResponseRef{"200": envelope, "default": envelope}, ""},
+		{"+json", map[string]*openapi3.ResponseRef{"200": response("application/merge-patch+json")}, ""},
+		{"event stream", map[string]*openapi3.ResponseRef{"default": response("text/event-stream")}, ""},
+		{"image with json default", map[string]*openapi3.ResponseRef{"200": response("image/png"), "default": envelope}, "image/png"},
+		{"first 2xx", map[string]*openapi3.ResponseRef{"201": response("image/jpeg"), "202": envelope, "default": envelope}, "image/jpeg"},
+		{"default only", map[string]*openapi3.ResponseRef{"default": response("application/octet-stream")}, "application/octet-stream"},
+		{"error only raw", map[string]*openapi3.ResponseRef{"200": envelope, "404": response("text/plain")}, ""},
+		{"json or text", map[string]*openapi3.ResponseRef{"200": response("application/json", "text/plain")}, ""},
+		{"two raw types", map[string]*openapi3.ResponseRef{"200": response("image/png", "image/jpeg")}, ""},
+		{"no content", map[string]*openapi3.ResponseRef{"204": response(), "default": envelope}, ""},
+		{"params kept", map[string]*openapi3.ResponseRef{"200": response("text/plain; charset=utf-8")}, "text/plain; charset=utf-8"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			op := &openapi3.Operation{}
+			if tc.responses != nil {
+				op.Responses = openapi3.NewResponses()
+				for code, ref := range tc.responses {
+					op.Responses.Set(code, ref)
+				}
+			}
+			assert.Equal(t, tc.want, responseRawContentType(op))
+		})
+	}
+	assert.Empty(t, responseRawContentType(nil))
+}

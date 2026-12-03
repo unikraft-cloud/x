@@ -158,14 +158,12 @@ func requestBodyRequired(op *openapi3.Operation) bool {
 	return op.RequestBody.Value.Required
 }
 
-// responseJSONSchema returns the schema of an operation's success response
-// (preferring 2xx, falling back to `default`), or nil when there is no JSON
-// body to decode.
-func (tf *templateFuncs) responseJSONSchema(op *openapi3.Operation) *openapi3.SchemaRef {
+// successResponse returns an operation's success response: its lowest 2xx
+// response, falling back to `default`, or nil when it has neither.
+func successResponse(op *openapi3.Operation) *openapi3.Response {
 	if op == nil || op.Responses == nil {
 		return nil
 	}
-	// Prefer the lowest 2xx code, then `default`.
 	var chosen *openapi3.ResponseRef
 	for _, entry := range sortedResponseCodes(op.Responses) {
 		if strings.HasPrefix(entry.Code, "2") {
@@ -176,14 +174,41 @@ func (tf *templateFuncs) responseJSONSchema(op *openapi3.Operation) *openapi3.Sc
 	if chosen == nil {
 		chosen = op.Responses.Value("default")
 	}
-	if chosen == nil || chosen.Value == nil {
+	if chosen == nil {
 		return nil
 	}
-	mt := jsonMedia(chosen.Value.Content)
+	return chosen.Value
+}
+
+// responseJSONSchema returns the schema of an operation's success response
+// (see successResponse), or nil when there is no JSON body to decode.
+func (tf *templateFuncs) responseJSONSchema(op *openapi3.Operation) *openapi3.SchemaRef {
+	resp := successResponse(op)
+	if resp == nil {
+		return nil
+	}
+	mt := jsonMedia(resp.Content)
 	if mt == nil {
 		return nil
 	}
 	return mt.Schema
+}
+
+// responseRawContentType returns the media type of an operation's success
+// response (see successResponse) when it is a single type that is neither
+// JSON nor text/event-stream, such as image/png, or "" otherwise.
+func responseRawContentType(op *openapi3.Operation) string {
+	resp := successResponse(op)
+	if resp == nil || len(resp.Content) != 1 {
+		return ""
+	}
+	for ct := range resp.Content {
+		if mt, _, _ := mime.ParseMediaType(ct); isJSONMediaType(ct) || mt == "text/event-stream" {
+			return ""
+		}
+		return ct
+	}
+	return ""
 }
 
 // tsTypeRef renders a *openapi3.SchemaRef as a TypeScript type: a $ref becomes

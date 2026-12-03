@@ -33,6 +33,7 @@ type Widgets interface {
 	CreateWidget(g *gin.Context, req *CreateWidgetRequest) (*CreateWidgetResponse, int, error)
 	DeleteWidget(g *gin.Context, id string) (*DeleteWidgetResponse, int, error)
 	GetWidget(g *gin.Context, id string) (*GetWidgetResponse, int, error)
+	GetWidgetIcon(g *gin.Context, id string) (io.Reader, int, error)
 	ListWidgets(g *gin.Context, limit *int) (*ListWidgetsResponse, int, error)
 	PatchWidget(g *gin.Context, id string, req *PatchWidgetRequest) (*GetWidgetResponse, int, error)
 	WatchWidget(g *gin.Context, cancel context.CancelFunc, id string) <-chan *Widget
@@ -54,6 +55,7 @@ func RegisterWidgets(engine gin.IRouter, service Widgets, resp func(*gin.Context
 	group.Handle("POST", "/widgets", handler.createWidget)
 	group.Handle("DELETE", "/widgets/:id", handler.deleteWidget)
 	group.Handle("GET", "/widgets/:id", handler.getWidget)
+	group.Handle("GET", "/widgets/:id/icon.png", handler.getWidgetIcon)
 	group.Handle("GET", "/widgets", handler.listWidgets)
 	group.Handle("PATCH", "/widgets/:id", handler.patchWidget)
 	group.Handle("GET", "/widgets/:id/events", handler.watchWidget)
@@ -167,6 +169,42 @@ func (handler *WidgetsHandler) getWidget(g *gin.Context) {
 	} else {
 		g.JSON(code, resp)
 	}
+}
+
+func (handler *WidgetsHandler) getWidgetIcon(g *gin.Context) {
+
+	var params struct {
+		Id string `uri:"id"`
+	}
+	if err := g.ShouldBindUri(&params); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request body")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	resp, code, err := handler.service.GetWidgetIcon(g, params.Id)
+	if err != nil {
+		if handler.resp != nil {
+			handler.resp(g, code, err)
+		} else {
+			g.JSON(code, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	if resp == nil {
+		g.Status(code)
+		return
+	}
+	if closer, ok := resp.(io.Closer); ok {
+		defer closer.Close()
+	}
+	g.DataFromReader(code, -1, "image/png", resp, nil)
 }
 
 func (handler *WidgetsHandler) listWidgets(g *gin.Context) {
