@@ -36,8 +36,8 @@ import (
 // annotationReferenceType marks an index entry that is no image, such as an attestation of BuildKit.
 const annotationReferenceType = "vnd.docker.reference.type"
 
-// genericIndex writes to the layout at dir under tag an index of a linux image and its attestation, and returns it and the blobs of each.
-func genericIndex(t *testing.T, dir, tag string) (ocispec.Descriptor, [][]ocispec.Descriptor) {
+// dockerIndex writes to the layout at dir under tag an index of a linux image and its attestation, and returns it and the blobs of each.
+func dockerIndex(t *testing.T, dir, tag string) (ocispec.Descriptor, [][]ocispec.Descriptor) {
 	t.Helper()
 	ctx := t.Context()
 
@@ -113,7 +113,7 @@ func TestCopy(t *testing.T) {
 	a := NewAccessor(WithResolver(resolver))
 
 	src := t.TempDir()
-	idx, blobs := genericIndex(t, src, "v1")
+	idx, blobs := dockerIndex(t, src, "v1")
 	all := append(append([]ocispec.Descriptor{idx}, blobs[0]...), blobs[1]...)
 	linux := ocispec.Platform{Architecture: "amd64", OS: "linux"}
 
@@ -148,8 +148,8 @@ func TestCopy(t *testing.T) {
 		require.NoError(t, err)
 		require.Equal(t, idx.Digest, copied.Descriptor.Digest)
 		requireLayoutHas(t, again, all...)
-		_, err = a.Load(ctx, copied, platforms.OnlyStrict(linux))
-		require.ErrorIs(t, err, ErrNoRuntime, "a copy keeps an image that no runtime runs, which a load refuses")
+		_, err = a.LoadAll(ctx, copied, platforms.All)
+		require.ErrorIs(t, err, ErrNoRuntime, "a copy keeps an attestation, which no runtime runs and a load refuses")
 	})
 
 	t.Run("a platform selects the manifests", func(t *testing.T) {
@@ -173,8 +173,12 @@ func TestCopy(t *testing.T) {
 			_, err := mustStore(t, dst).Info(ctx, desc.Digest)
 			require.Error(t, err, desc.Digest)
 		}
-		_, err = a.LoadAll(ctx, copied, platforms.All)
-		require.ErrorIs(t, err, ErrNoRuntime)
+		loaded, err := a.LoadAll(ctx, copied, platforms.All)
+		require.NoError(t, err)
+		require.Len(t, loaded, 1)
+		require.Equal(t, RuntimeKindDocker, loaded[0].Runtime)
+		require.NotNil(t, loaded[0].Initrd)
+		require.NoError(t, loaded[0].Close())
 	})
 
 	t.Run("a platform of every manifest keeps the index", func(t *testing.T) {
@@ -370,7 +374,7 @@ func TestCopyPlatform(t *testing.T) {
 
 func TestCopyToRegistry(t *testing.T) {
 	src := t.TempDir()
-	idx, blobs := genericIndex(t, src, "v1")
+	idx, blobs := dockerIndex(t, src, "v1")
 	from := Resolved{Location: Location{Scheme: schemes.OCILayout, Path: src + ":v1"}}
 
 	t.Run("each copy writes its tag", func(t *testing.T) {
@@ -492,7 +496,7 @@ func (r *recording) Writer(ctx context.Context, opts ...content.WriterOpt) (cont
 func TestCopyContent(t *testing.T) {
 	ctx := t.Context()
 	srcDir := t.TempDir()
-	idx, blobs := genericIndex(t, srcDir, "v1")
+	idx, blobs := dockerIndex(t, srcDir, "v1")
 	src, err := local.NewStore(srcDir)
 	require.NoError(t, err)
 

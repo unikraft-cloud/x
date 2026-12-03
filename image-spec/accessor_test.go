@@ -152,7 +152,7 @@ func TestLoadUnpinned(t *testing.T) {
 		f, err := os.Open(dest.Path)
 		require.NoError(t, err)
 		defer f.Close()
-		_, r, err := readTarFile(tar.NewReader(f), "index.json")
+		_, r, err := ReadTarFile(tar.NewReader(f), "index.json")
 		require.NoError(t, err)
 		data, err := io.ReadAll(r)
 		require.NoError(t, err)
@@ -728,7 +728,7 @@ func TestDeleteArchiveReadsWhatALoadReads(t *testing.T) {
 	t.Run("the last index.json", func(t *testing.T) {
 		f, err := os.Open(path)
 		require.NoError(t, err)
-		_, r, err := readTarFile(tar.NewReader(f), ocispec.ImageIndexFile)
+		_, r, err := ReadTarFile(tar.NewReader(f), ocispec.ImageIndexFile)
 		require.NoError(t, err)
 		var index ocispec.Index
 		require.NoError(t, json.NewDecoder(r).Decode(&index))

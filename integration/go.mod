@@ -81,8 +81,9 @@ require (
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860 // indirect
-	unikraft.com/x/io v0.0.0-20261013095502-1607ff4bc624 // indirect
+	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1 // indirect
 	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8 // indirect
+	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334 // indirect
 )
 
 replace (
@@ -90,4 +91,5 @@ replace (
 	unikraft.com/x/dockerfile => ../dockerfile
 	unikraft.com/x/image-spec => ../image-spec
 	unikraft.com/x/kraftfile => ../kraftfile
+	unikraft.com/x/mergefs => ../mergefs
 )

@@ -112,14 +112,14 @@ func checkLayoutContentType(rsp *http.Response) error {
 
 // LoadTarballRemote loads the layout tarball at u, from desc if it is set, or
 // else as LoadTarballReader does with no tag: no part of u is one.
-func LoadTarballRemote(ctx context.Context, u *url.URL, desc ocispec.Descriptor, client *http.Client, header http.Header, platform platforms.MatchComparer) (*Image, error) {
+func LoadTarballRemote(ctx context.Context, u *url.URL, desc ocispec.Descriptor, client *http.Client, header http.Header, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	body, err := openTarballRemote(ctx, u, client, header)
 	if err != nil {
 		return nil, err
 	}
 	defer body.Close()
 
-	img, err := LoadTarballReader(ctx, body, desc, platform)
+	img, err := LoadTarballReader(ctx, body, desc, platform, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("tarball %q: %w", reference.StripQuery(u.String()), err)
 	}
@@ -131,14 +131,14 @@ func LoadTarballRemote(ctx context.Context, u *url.URL, desc ocispec.Descriptor,
 // tarball at u, under the one root that LoadTarballRemote loads from, and not
 // every image the tarball lists. The images share one temporary store, which
 // stays until all of them are closed.
-func LoadAllTarballsRemote(ctx context.Context, u *url.URL, desc ocispec.Descriptor, client *http.Client, header http.Header, platform platforms.MatchComparer) ([]*Image, error) {
+func LoadAllTarballsRemote(ctx context.Context, u *url.URL, desc ocispec.Descriptor, client *http.Client, header http.Header, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	body, err := openTarballRemote(ctx, u, client, header)
 	if err != nil {
 		return nil, err
 	}
 	defer body.Close()
 
-	imgs, err := LoadAllTarballReaders(ctx, body, desc, platform)
+	imgs, err := LoadAllTarballReaders(ctx, body, desc, platform, opts...)
 	if err != nil {
 		return nil, fmt.Errorf("tarball %q: %w", reference.StripQuery(u.String()), err)
 	}

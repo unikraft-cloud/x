@@ -26,20 +26,20 @@ import (
 // This is essentially equivalent to the tarball archive loaders/savers, but
 // unpacked and managing an index file. It's very useful for debugging :)
 
-func LoadOCILayout(ctx context.Context, path string, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
+func LoadOCILayout(ctx context.Context, path string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	store, err := layoutStore(path)
 	if err != nil {
 		return nil, err
 	}
-	return LoadContent(ctx, store, desc, platform)
+	return LoadContent(ctx, store, desc, platform, opts...)
 }
 
-func LoadAllOCILayouts(ctx context.Context, path string, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
+func LoadAllOCILayouts(ctx context.Context, path string, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	store, err := layoutStore(path)
 	if err != nil {
 		return nil, err
 	}
-	return LoadAllContent(ctx, store, desc, platform)
+	return LoadAllContent(ctx, store, desc, platform, opts...)
 }
 
 // layoutStore opens the content store of a layout. Its index.json can be the
@@ -56,20 +56,20 @@ func layoutStore(path string) (content.Provider, error) {
 	return ociindex.WithIndex(store, index), nil
 }
 
-func LoadOCILayoutNamed(ctx context.Context, path string, tag string, platform platforms.MatchComparer) (*Image, error) {
+func LoadOCILayoutNamed(ctx context.Context, path string, tag string, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	desc, err := layoutRoot(path, tag)
 	if err != nil {
 		return nil, err
 	}
-	return LoadOCILayout(ctx, path, desc, platform)
+	return LoadOCILayout(ctx, path, desc, platform, opts...)
 }
 
-func LoadAllOCILayoutsNamed(ctx context.Context, path string, tag string, platform platforms.MatchComparer) ([]*Image, error) {
+func LoadAllOCILayoutsNamed(ctx context.Context, path string, tag string, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	desc, err := layoutRoot(path, tag)
 	if err != nil {
 		return nil, err
 	}
-	return LoadAllOCILayouts(ctx, path, desc, platform)
+	return LoadAllOCILayouts(ctx, path, desc, platform, opts...)
 }
 
 func layoutRoot(path string, tag string) (ocispec.Descriptor, error) {

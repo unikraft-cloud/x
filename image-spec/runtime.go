@@ -10,6 +10,7 @@ import (
 	"fmt"
 	"slices"
 
+	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/platforms"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
@@ -20,12 +21,16 @@ type RuntimeKind int
 const (
 	// RuntimeKindUnikraft runs the kernel, initrd and ROMs of an image.
 	RuntimeKindUnikraft RuntimeKind = iota
+	// RuntimeKindDocker runs the tar layers of a linux image as its rootfs.
+	RuntimeKindDocker
 )
 
 func (k RuntimeKind) String() string {
 	switch k {
 	case RuntimeKindUnikraft:
 		return "unikraft"
+	case RuntimeKindDocker:
+		return "docker"
 	}
 	return fmt.Sprintf("RuntimeKind(%d)", int(k))
 }
@@ -40,20 +45,58 @@ func (k RuntimeKind) oses() []string {
 	switch k {
 	case RuntimeKindUnikraft:
 		return []string{PlatformKraftcloud, PlatformFirecracker, PlatformQemu}
+	case RuntimeKindDocker:
+		return []string{"linux"}
 	}
 	return nil
 }
 
-var runtimeKinds = []RuntimeKind{RuntimeKindUnikraft}
+var runtimeKinds = []RuntimeKind{RuntimeKindUnikraft, RuntimeKindDocker}
 
-// runtimeOf returns the runtime that runs the images of os.
-func runtimeOf(os string) (RuntimeKind, bool) {
+// RuntimeOf returns the runtime that runs the images of platform p, by its OS
+// alone, or false if none does.
+func RuntimeOf(p ocispec.Platform) (RuntimeKind, bool) {
 	for _, k := range runtimeKinds {
-		if slices.Contains(k.oses(), os) {
+		if slices.Contains(k.oses(), p.OS) {
 			return k, true
 		}
 	}
 	return 0, false
+}
+
+// ValidateManifest returns why k cannot run an image with the manifest mfst,
+// or nil: a Unikraft image has only kernels, initrds and ROMs, and a Docker
+// image has only tar layers, at least one.
+func (k RuntimeKind) ValidateManifest(mfst ocispec.Manifest) error {
+	switch k {
+	case RuntimeKindUnikraft:
+		for _, layer := range mfst.Layers {
+			switch layer.MediaType {
+			case MediaTypeRom:
+				continue
+			case ocispec.MediaTypeImageLayer, images.MediaTypeDockerSchema2Layer:
+				if layer.Annotations[AnnotationKernelPath] != "" || layer.Annotations[AnnotationKernelDbgPath] != "" || layer.Annotations[AnnotationKernelInitrdPath] != "" {
+					continue
+				}
+			}
+			return fmt.Errorf("layer %s of type %s is not a kernel, an initrd or a ROM", layer.Digest, layer.MediaType)
+		}
+	case RuntimeKindDocker:
+		if len(mfst.Layers) == 0 {
+			return errors.New("the image has no layers")
+		}
+		for _, layer := range mfst.Layers {
+			switch layer.MediaType {
+			case ocispec.MediaTypeImageLayer, ocispec.MediaTypeImageLayerGzip, ocispec.MediaTypeImageLayerZstd,
+				ocispec.MediaTypeImageLayerNonDistributable, ocispec.MediaTypeImageLayerNonDistributableGzip, //nolint:staticcheck // Old images still use them.
+				ocispec.MediaTypeImageLayerNonDistributableZstd, //nolint:staticcheck // Old images still use it.
+				images.MediaTypeDockerSchema2Layer, images.MediaTypeDockerSchema2LayerGzip, images.MediaTypeDockerSchema2LayerZstd:
+			default:
+				return fmt.Errorf("layer %s of type %s is not a tar layer", layer.Digest, layer.MediaType)
+			}
+		}
+	}
+	return nil
 }
 
 // architectures are the architectures that Platforms matches, in the order it
@@ -98,4 +141,11 @@ func (r runtimePlatforms) rank(p ocispec.Platform) int {
 		offset += len(oses)
 	}
 	return -1
+}
+
+// DockerPlatforms matches the linux platforms whose images the Docker runtime
+// runs on a Unikraft platform that platform matches, such as linux/amd64 for
+// kraftcloud/x86_64. Only the base variant of an architecture matches.
+func DockerPlatforms(platform platforms.MatchComparer) platforms.MatchComparer {
+	return dockerPlatforms{platform}
 }
