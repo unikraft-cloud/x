@@ -1,9 +1,6 @@
 name: promote
 
 on:
-  push:
-    branches: [prod-staging]
-  workflow_dispatch:
   workflow_call:
     inputs:
       from:
@@ -34,12 +31,11 @@ jobs:
     runs-on: ubuntu-latest
 
     env:
-      # Direct runs have no inputs, so they use this repository's App.
       APP_CLIENT_ID: ${{ inputs.gh_client_id || vars.TOOLING_APP_CLIENT_ID }}
       HAS_APP_PRIVATE_KEY: ${{ (secrets.gh_private_key || secrets.TOOLING_APP_PRIVATE_KEY) != '' }}
 
     concurrency:
-      group: promote-${{ inputs.to || 'prod-stable' }}
+      group: promote-${{ inputs.to }}
 
     steps:
       - name: Mint a token of the GitHub App
@@ -57,8 +53,8 @@ jobs:
         env:
           GH_TOKEN: ${{ steps.app-token.outputs.token || secrets.gh_pat }}
           GH_REPO: ${{ github.repository }}
-          FROM: ${{ inputs.from || 'prod-staging' }}
-          TO: ${{ inputs.to || 'prod-stable' }}
+          FROM: ${{ inputs.from }}
+          TO: ${{ inputs.to }}
         run: |
           if [ "$(gh api "repos/$GH_REPO/compare/$TO...$FROM" -q .ahead_by)" = 0 ]; then
             echo "$FROM has nothing new for $TO"
