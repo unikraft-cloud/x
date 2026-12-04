@@ -37,6 +37,7 @@ use (
 	./telemetry
 	./text
 	./version
+	./volimport
 )
 
 // Common tools.
