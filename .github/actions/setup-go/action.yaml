@@ -12,6 +12,11 @@ inputs:
   gh_private_key:
     description: Private key of the GitHub App in gh_client_id
     required: false
+  sts_identity:
+    description: >-
+      octo-sts identity to mint a token from, when neither gh_pat nor the App is set. Its policy
+      lives in the .github repository of the owner, and the job needs `id-token: write`.
+    required: false
   goprivate:
     description: Comma-separated list of module path prefixes for GOPRIVATE and GONOSUMDB
     required: false
@@ -45,7 +50,7 @@ runs:
     # Private modules live in other repositories, so this isn't scoped to this one.
     - name: Mint a token of the GitHub App
       id: app-token
-      if: ${{ inputs.gh_client_id != '' && inputs.gh_private_key != '' }}
+      if: ${{ inputs.gh_pat == '' && inputs.gh_client_id != '' && inputs.gh_private_key != '' }}
       uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
       with:
         client-id: ${{ inputs.gh_client_id }}
@@ -53,11 +58,19 @@ runs:
         owner: ${{ github.repository_owner }}
         permission-contents: read
 
+    - name: Mint a token from octo-sts
+      id: octo-sts
+      if: ${{ inputs.gh_pat == '' && (inputs.gh_client_id == '' || inputs.gh_private_key == '') && inputs.sts_identity != '' }}
+      uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+      with:
+        scope: ${{ github.repository_owner }}
+        identity: ${{ inputs.sts_identity }}
+
     - name: Login to GitHub
-      if: ${{ steps.app-token.outputs.token != '' || inputs.gh_pat != '' }}
+      if: ${{ inputs.gh_pat != '' || steps.app-token.outputs.token != '' || steps.octo-sts.outputs.token != '' }}
       shell: bash
       env:
-        TOKEN: ${{ steps.app-token.outputs.token || inputs.gh_pat }}
+        TOKEN: ${{ inputs.gh_pat || steps.app-token.outputs.token || steps.octo-sts.outputs.token }}
       run: |
         git config --global url."https://x-access-token:${TOKEN}@github.com/".insteadOf "https://github.com/"
 
