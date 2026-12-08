@@ -9,30 +9,66 @@ import (
 	"archive/tar"
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"path/filepath"
 
 	"github.com/containerd/containerd/v2/core/content"
-	"github.com/containerd/containerd/v2/core/images"
 	"github.com/containerd/platforms"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/errgroup"
+
+	"unikraft.com/x/mergefs"
 )
 
-func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) (*Image, error) {
-	mfsts, err := Manifests(ctx, store, desc, ignoringOSFeatures(platform))
+// LoadOpt is an option of a load.
+type LoadOpt func(*loadOptions)
+
+type loadOptions struct {
+	rootfsDir   string
+	rootfsWrite RootfsWriter
+	mergeOpts   []mergefs.Option
+}
+
+func newLoadOptions(opts []LoadOpt) loadOptions {
+	var o loadOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	return o
+}
+
+func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
+	o := newLoadOptions(opts)
+	mfsts, err := runtimeManifests(ctx, store, desc, platform)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
 	}
-	return loadCtrdImageMfst(ctx, store, desc, mfsts[0])
+	annotations, err := indexAnnotations(ctx, store, desc)
+	if err != nil {
+		return nil, err
+	}
+	img, err := loadCtrdImageMfst(ctx, store, desc, mfsts[0], o)
+	if err != nil {
+		return nil, err
+	}
+	img.IndexAnnotations = annotations
+	return img, nil
 }
 
-func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]*Image, error) {
-	mfsts, err := Manifests(ctx, store, desc, ignoringOSFeatures(platform))
+func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
+	o := newLoadOptions(opts)
+	mfsts, err := runtimeManifests(ctx, store, desc, platform)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
+	}
+
+	annotations, err := indexAnnotations(ctx, store, desc)
+	if err != nil {
+		return nil, err
 	}
 
 	imgs := make([]*Image, len(mfsts))
@@ -40,30 +76,73 @@ func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.De
 	eg, ctx := errgroup.WithContext(ctx)
 	for i, mfst := range mfsts {
 		eg.Go(func() error {
-			img, err := loadCtrdImageMfst(ctx, store, desc, mfst)
+			img, err := loadCtrdImageMfst(ctx, store, desc, mfst, o)
 			if err != nil {
 				return fmt.Errorf("failed to load image manifest: %w", err)
 			}
+			img.IndexAnnotations = maps.Clone(annotations)
 			imgs[i] = img
 			return nil
 		})
 	}
 	if err := eg.Wait(); err != nil {
+		for _, img := range imgs {
+			if img != nil {
+				_ = img.Close()
+			}
+		}
 		return nil, err
 	}
 
 	return imgs, nil
 }
 
-func loadCtrdImageMfst(ctx context.Context, store content.Provider, desc ocispec.Descriptor, mfst ocispec.Manifest) (*Image, error) {
-	// TODO: store the descriptor of the manifest in img.desc
-	img := &Image{
-		Provider:    store,
-		Descriptor:  desc,
-		Annotations: mfst.Annotations,
+// runtimeManifests returns the manifests of desc for platform, and of the
+// linux platforms whose images the Docker runtime runs on it, those of the
+// Unikraft runtime first. It leaves out a Docker image of an architecture that
+// a Unikraft image has.
+func runtimeManifests(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer) ([]ocispec.Descriptor, error) {
+	if platform == nil {
+		platform = platforms.All
+	}
+	mfsts, err := ManifestDescriptors(ctx, store, desc, ignoringOSFeatures(unikraftFirst{platform}))
+	if err != nil {
+		return nil, err
 	}
 
-	dt, err := content.ReadBlob(ctx, store, mfst.Config)
+	unikraft := map[string]bool{}
+	var out []ocispec.Descriptor
+	for _, mfst := range mfsts {
+		config, err := ManifestConfig(ctx, store, mfst)
+		if err != nil {
+			return nil, err
+		}
+		kind, _ := RuntimeOf(config.Platform)
+		arch, _ := NormalizeArch(config.Architecture)
+		switch {
+		case kind == RuntimeKindUnikraft:
+			unikraft[arch] = true
+		case kind == RuntimeKindDocker && unikraft[arch]:
+			continue
+		}
+		out = append(out, mfst)
+	}
+	return out, nil
+}
+
+// loadCtrdImageMfst loads the image whose manifest is desc, and records root as its source.
+func loadCtrdImageMfst(ctx context.Context, store content.Provider, root ocispec.Descriptor, desc ocispec.Descriptor, opts loadOptions) (*Image, error) {
+	mfst, err := readManifest(ctx, store, desc)
+	if err != nil {
+		return nil, fmt.Errorf("failed to read image manifest: %w", err)
+	}
+	img := &Image{
+		Descriptor:         root,
+		ManifestDescriptor: desc,
+		Annotations:        mfst.Annotations,
+	}
+
+	dt, err := readVerifiedBlob(ctx, store, mfst.Config, maxConfigSize)
 	if err != nil {
 		return nil, fmt.Errorf("failed to read image config blob: %w", err)
 	}
@@ -72,23 +151,38 @@ func loadCtrdImageMfst(ctx context.Context, store content.Provider, desc ocispec
 		return nil, fmt.Errorf("failed to unmarshal image config blob: %w", err)
 	}
 	img.Image = &config
+	kind, ok := RuntimeOf(config.Platform)
+	if !ok {
+		return nil, fmt.Errorf("image %s is for OS %q: %w", desc.Digest, config.OS, ErrNoRuntime)
+	}
+	if err := kind.ValidateManifest(mfst); err != nil {
+		return nil, fmt.Errorf("image %s is for the %s runtime, but %w: %w", desc.Digest, kind, err, ErrNoRuntime)
+	}
+	img.Runtime = kind
+
+	if kind == RuntimeKindDocker {
+		arch, ok := baseArch(config.Platform)
+		if !ok {
+			return nil, fmt.Errorf("image %s is for %s, which no Unikraft platform runs: %w", desc.Digest, platforms.Format(config.Platform), ErrNoRuntime)
+		}
+		config.Platform = ocispec.Platform{OS: PlatformKraftcloud, Architecture: arch}
+		img.Initrd = newRootfsFile(store, mfst.Layers, opts)
+		return img, nil
+	}
 
 	for _, layer := range mfst.Layers {
-		switch layer.MediaType {
-		// Classic OCI layer (old-style image layer).
-		case ocispec.MediaTypeImageLayer, images.MediaTypeDockerSchema2Layer:
-			if p := layer.Annotations[AnnotationKernelPath]; p != "" {
-				img.Kernel = NewContentStoreFile(store, layer, p)
-			}
-			if p := layer.Annotations[AnnotationKernelDbgPath]; p != "" {
-				img.KernelDebug = NewContentStoreFile(store, layer, p)
-			}
-			if p := layer.Annotations[AnnotationKernelInitrdPath]; p != "" {
-				img.Initrd = NewContentStoreFile(store, layer, p)
-			}
-
-		case MediaTypeRom:
+		if layer.MediaType == MediaTypeRom {
 			img.Roms = append(img.Roms, NewContentStoreFile(store, layer, ""))
+			continue
+		}
+		if p := layer.Annotations[AnnotationKernelPath]; p != "" {
+			img.Kernel = NewContentStoreFile(store, layer, p)
+		}
+		if p := layer.Annotations[AnnotationKernelDbgPath]; p != "" {
+			img.KernelDebug = NewContentStoreFile(store, layer, p)
+		}
+		if p := layer.Annotations[AnnotationKernelInitrdPath]; p != "" {
+			img.Initrd = NewContentStoreFile(store, layer, p)
 		}
 	}
 
@@ -125,20 +219,26 @@ func (f *ContentStoreFile) Open(ctx context.Context) (rc io.ReadCloser, size int
 			r.Close()
 		}
 	}()
-	sr := io.NewSectionReader(r, 0, f.Desc.Size)
+	// NOTE: checked here: only an entry of the blob may be read and the rest
+	// thrown away, so no writer ever sees the whole blob to check it.
+	vr, err := newVerifiedReader(r, f.Desc)
+	if err != nil {
+		return nil, 0, err
+	}
 
 	if f.Path_ == "" {
-		return readCloser{Reader: sr, Closer: r}, f.Desc.Size, nil
+		return vr, f.Desc.Size, nil
 	}
 
 	target := filepath.Join("/", f.Path_)
 
-	tr := tar.NewReader(sr)
-	hdr, rr, err := readTarFile(tr, target)
+	tr := tar.NewReader(vr.blob)
+	hdr, rr, err := ReadTarFile(tr, target)
 	if err != nil {
 		return nil, 0, err
 	}
-	return readCloser{Reader: rr, Closer: r}, hdr.Size, nil
+	vr.entry, vr.remaining = rr, hdr.Size
+	return vr, hdr.Size, nil
 }
 
 func (f *ContentStoreFile) Cleanup() error {
@@ -153,11 +253,17 @@ func (f *ContentStoreFile) Source() (ocispec.Descriptor, content.Provider) {
 	return f.Desc, f.Store
 }
 
-func readTarFile(tr *tar.Reader, target string) (*tar.Header, io.Reader, error) {
+// ReadTarFile returns the header and the contents of the regular file at
+// target in tr. It compares the paths as clean absolute paths.
+//
+// Unlike [unikraft.com/x/mergefs.Merge], it uses the first entry at
+// target, not the last entry, and it does not follow links. A symlink or a
+// hard link at target causes an error.
+func ReadTarFile(tr *tar.Reader, target string) (*tar.Header, io.Reader, error) {
 	target = filepath.Join("/", target)
 	for {
 		hdr, err := tr.Next()
-		if err == io.EOF {
+		if errors.Is(err, io.EOF) {
 			break
 		}
 		if err != nil {
@@ -169,16 +275,11 @@ func readTarFile(tr *tar.Reader, target string) (*tar.Header, io.Reader, error) 
 		}
 
 		if t := hdr.Typeflag; t != tar.TypeReg {
-			return nil, nil, fmt.Errorf("file has wrong type %d", t)
+			return nil, nil, fmt.Errorf("%s is not a regular file (type %q)", target, t)
 		}
 
 		return hdr, tr, nil
 	}
 
 	return nil, nil, &fs.PathError{Op: "open", Path: target, Err: fs.ErrNotExist}
-}
-
-type readCloser struct {
-	io.Reader
-	io.Closer
 }

@@ -94,6 +94,34 @@ paths:
             application/json:
               schema:
                 $ref: '#/components/schemas/DeleteWidgetResponse'
+    patch:
+      operationId: PatchWidget
+      tags: [Widgets]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      requestBody:
+        required: true
+        content:
+          application/merge-patch+json:
+            schema:
+              $ref: '#/components/schemas/PatchWidgetRequest'
+      responses:
+        '200':
+          description: OK
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetWidgetResponse'
+        default:
+          description: default
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetWidgetResponse'
   /widgets/{id}/events:
     get:
       operationId: WatchWidget
@@ -111,6 +139,30 @@ paths:
             text/event-stream:
               schema:
                 $ref: '#/components/schemas/Widget'
+  /widgets/{id}/icon.png:
+    get:
+      operationId: GetWidgetIcon
+      tags: [Widgets]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+      responses:
+        '200':
+          description: OK
+          content:
+            image/png:
+              schema:
+                type: string
+                format: binary
+        default:
+          description: default
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetWidgetResponse'
 components:
   schemas:
     Widget:
@@ -128,6 +180,13 @@ components:
     CreateWidgetRequest:
       type: object
       required: [name]
+      properties:
+        name:
+          type: string
+        size:
+          type: integer
+    PatchWidgetRequest:
+      type: object
       properties:
         name:
           type: string

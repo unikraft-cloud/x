@@ -9,21 +9,16 @@ import (
 	"errors"
 	"time"
 
-	"github.com/containerd/containerd/v2/core/content"
-	"github.com/distribution/reference"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 )
 
 // Image represents a unikraft image stored in OCI format.
 type Image struct {
-	// Name is the reference name of the image (if available), which is where
-	// it was loaded from.
-	Name reference.Named
-
-	// Descriptor is the OCI descriptor of the image manifest (if available).
-	Descriptor ocispec.Descriptor
-	// Provider is the content provider for the image (if available).
-	Provider content.Provider
+	// Resolved is where the image was loaded from (if available).
+	Resolved
+	// ManifestDescriptor is the OCI descriptor of the image manifest it was
+	// loaded from (if available).
+	ManifestDescriptor ocispec.Descriptor
 
 	// Image components
 	Kernel      File
@@ -31,9 +26,14 @@ type Image struct {
 	Initrd      File
 	Roms        []File
 
+	// Runtime is what ran the image that Load read: Unikraft, or Docker for a
+	// linux image, which Load converts to a kernel-less kraftcloud image.
+	Runtime RuntimeKind
+
 	// Image configs
-	Image       *ocispec.Image
-	Annotations map[string]string
+	Image            *ocispec.Image
+	Annotations      map[string]string
+	IndexAnnotations map[string]string
 
 	cleanup []func() error
 }
