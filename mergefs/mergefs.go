@@ -56,7 +56,8 @@ func WithMaxSize(n int64) Option { return func(o *options) { o.maxSize = n } }
 
 // WithMaxMetaSize makes Merge fail with ErrMetaTooLarge when the names, xattrs
 // and link targets of the entries, which stay in memory, add up to more than n
-// bytes.
+// bytes. For the memory of the xattrs, an entry with xattrs counts 384 bytes
+// more, and each xattr 192 bytes more than its name and value.
 func WithMaxMetaSize(n int64) Option { return func(o *options) { o.maxMeta = n } }
 
 // WithMaxEntries makes Merge fail with ErrTooManyEntries when the layers hold
