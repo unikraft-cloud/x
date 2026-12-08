@@ -6,8 +6,10 @@
 package imagespec
 
 import (
+	"archive/tar"
 	"bytes"
 	"cmp"
+	"io"
 	"path/filepath"
 	"slices"
 	"testing"
@@ -176,6 +178,65 @@ func saveLoad(t *testing.T, resolver remotes.Resolver, dest *Location, imgs []*I
 	loaded, err := a.LoadAll(t.Context(), saved, platform)
 	require.NoError(t, err)
 	return saved.Descriptor.Digest, loaded
+}
+
+func TestSaveKeepsPartPaths(t *testing.T) {
+	ctx := t.Context()
+	read := func(f File) string {
+		rc, _, err := f.Open(ctx)
+		require.NoError(t, err)
+		defer rc.Close()
+		data, err := io.ReadAll(rc)
+		require.NoError(t, err)
+		return string(data)
+	}
+
+	t.Run("a copied part keeps the path in its source layer", func(t *testing.T) {
+		dir := t.TempDir()
+		store := mustStore(t, dir)
+		parts := []struct{ annotation, path string }{
+			{AnnotationKernelPath, "/boot/kernel"},
+			{AnnotationKernelDbgPath, "/boot/kernel.dbg"},
+			{AnnotationKernelInitrdPath, "/boot/initrd"},
+		}
+		var layers []ocispec.Descriptor
+		for _, p := range parts {
+			tarball := tarBlob(t, tarEntry{hdr: tar.Header{Name: p.path[1:]}, data: p.annotation})
+			layers = append(layers, writeBlob(t, store, ocispec.MediaTypeImageLayer, tarball, map[string]string{p.annotation: p.path}))
+		}
+		config := writeJSON(t, store, ocispec.MediaTypeImageConfig, ocispec.Image{Platform: fcIntel})
+		src := Resolved{
+			Location:   Location{Scheme: schemes.OCILayout, Path: dir},
+			Descriptor: writeJSON(t, store, ocispec.MediaTypeImageManifest, ocispec.Manifest{MediaType: ocispec.MediaTypeImageManifest, Config: config, Layers: layers}),
+		}
+		a := NewAccessor()
+
+		for i := range 2 {
+			loaded, err := a.LoadAll(ctx, src, platforms.All)
+			require.NoError(t, err)
+			for j, part := range []File{loaded[0].Kernel, loaded[0].KernelDebug, loaded[0].Initrd} {
+				require.Equal(t, parts[j].path, part.Path(), "load %d", i)
+				require.Equal(t, parts[j].annotation, read(part), "load %d", i)
+			}
+			src, err = a.Save(ctx, &Location{Scheme: schemes.OCILayout, Path: t.TempDir() + ":v1"}, loaded...)
+			require.NoError(t, err)
+			require.NoError(t, loaded[0].Close())
+		}
+	})
+
+	t.Run("a part whose source has no path goes to the well-known path", func(t *testing.T) {
+		dir := t.TempDir()
+		store := mustStore(t, dir)
+		blob := writeBlob(t, store, MediaTypeRom, []byte("kernel"), nil)
+		a := NewAccessor()
+		saved, err := a.Save(ctx, &Location{Scheme: schemes.OCILayout, Path: dir + ":v1"}, NewImage(WithPlatform(fcIntel), WithKernel(NewContentStoreFile(store, blob, ""))))
+		require.NoError(t, err)
+		img, err := a.Load(ctx, saved, platforms.All)
+		require.NoError(t, err)
+		defer img.Close()
+		require.Equal(t, WellKnownKernelPath, img.Kernel.Path())
+		require.Equal(t, "kernel", read(img.Kernel))
+	})
 }
 
 func TestSaveKeepsEdits(t *testing.T) {
