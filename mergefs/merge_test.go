@@ -1064,12 +1064,12 @@ func TestMergeLimitLinkTargets(t *testing.T) {
 func TestMergeLimitXattrs(t *testing.T) {
 	t.Parallel()
 
-	// The xattrs count for WithMaxMetaSize, and not for WithMaxSize: 6 bytes of xattr name, 100 bytes of value and 1 of file name.
+	// The xattrs count for WithMaxMetaSize, and not for WithMaxSize: 6 bytes of xattr name, 100 bytes of value, 384 for the map, 192 for the xattr and 1 of file name.
 	layers, _ := tarLayers(t, [][]ent{{withXattrs(reg("f", ""), map[string]string{"user.a": strings.Repeat("v", 100)})}})
-	f, err := Merge(t.Context(), layers, WithMaxMetaSize(107), WithMaxSize(1), InMemory())
+	f, err := Merge(t.Context(), layers, WithMaxMetaSize(683), WithMaxSize(1), InMemory())
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
-	_, err = Merge(t.Context(), layers, WithMaxMetaSize(106), InMemory())
+	_, err = Merge(t.Context(), layers, WithMaxMetaSize(682), InMemory())
 	require.ErrorIs(t, err, ErrMetaTooLarge)
 }
 

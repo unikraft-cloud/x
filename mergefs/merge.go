@@ -530,13 +530,21 @@ func (m *merger) countDir(full, rest string, more bool) {
 	}
 }
 
-// metaBytes returns the bytes of a header that the merge can keep: its name, the names and the values of its xattrs, and its link target.
+// The memory that the merge uses for xattrs besides their names and values: the map of an entry with xattrs, and each xattr in it.
+const (
+	xattrsCost = 384
+	xattrCost  = 192
+)
+
+// metaBytes returns the bytes of a header that the merge can keep: its name, its link target, and the names and the values of its xattrs, with xattrsCost and xattrCost more for the memory of the xattrs.
 func metaBytes(hdr *tar.Header) int64 {
 	n := int64(len(hdr.Name) + len(hdr.Linkname))
-	for k, v := range hdr.PAXRecords {
-		if name, ok := strings.CutPrefix(k, "SCHILY.xattr."); ok {
-			n += int64(len(name) + len(v))
-		}
+	xattrs, _ := archivefs.GetXattrs(hdr)
+	if len(xattrs) > 0 {
+		n += xattrsCost
+	}
+	for name, v := range xattrs {
+		n += int64(len(name)+len(v)) + xattrCost
 	}
 	return n
 }
