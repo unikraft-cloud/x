@@ -65,7 +65,9 @@ func WithMaxMetaSize(n int64) Option { return func(o *options) { o.maxMeta = n }
 func WithMaxEntries(n int64) Option { return func(o *options) { o.maxEntries = n } }
 
 // WithMaxReadSize makes Merge fail with ErrLayersTooLarge when it reads more
-// than n bytes from the uncompressed layers, all of them together.
+// than n bytes from the uncompressed layers, all of them together. The holes
+// of a hidden sparse file that Merge keeps for a later hard link of the same
+// layer count too.
 func WithMaxReadSize(n int64) Option { return func(o *options) { o.maxRead = n } }
 
 const (

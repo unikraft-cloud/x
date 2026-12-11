@@ -1006,30 +1006,37 @@ func (m *merger) keep(r *seenRec, tr *tar.Reader) error {
 	if err := m.checkSize(r.hdr.Size); err != nil {
 		return err
 	}
+	// The holes of a sparse entry are zeros that no layer holds, so the whole entry counts as read, over all the layers.
+	read := m.read
+	if limit := m.opts.maxRead; limit > 0 && r.hdr.Size > limit-read {
+		return fmt.Errorf("%w: more than %d bytes", ErrLayersTooLarge, limit)
+	}
 	src := io.LimitReader(xio.ContextReader(m.ctx, tr), r.hdr.Size)
+	var n int64
+	var err error
 	if m.opts.inMemory {
-		data, err := io.ReadAll(src)
-		if err == nil && int64(len(data)) != r.hdr.Size {
-			err = io.ErrUnexpectedEOF
+		r.data, err = io.ReadAll(src)
+		n = int64(len(r.data))
+	} else {
+		if m.scratch == nil {
+			f, left, ferr := tempFile(m.opts.spoolDir, "mergefs-scratch-*")
+			if ferr != nil {
+				return ferr
+			}
+			m.scratch, m.scratchLeft = f, left
 		}
-		r.data = data
-		m.kept += int64(len(data))
-		return err
+		r.off = m.kept
+		n, err = io.CopyBuffer(io.NewOffsetWriter(m.scratch, m.kept), src, m.cpBuf)
 	}
-	if m.scratch == nil {
-		f, left, err := tempFile(m.opts.spoolDir, "mergefs-scratch-*")
-		if err != nil {
-			return err
-		}
-		m.scratch, m.scratchLeft = f, left
-	}
-	r.off = m.kept
-	n, err := io.CopyBuffer(io.NewOffsetWriter(m.scratch, m.kept), src, m.cpBuf)
 	m.kept += n
 	if err == nil && n != r.hdr.Size {
 		err = io.ErrUnexpectedEOF
 	}
-	return err
+	if err != nil {
+		return err
+	}
+	m.read = read + n
+	return nil
 }
 
 // fillHidden fills the inode of a hidden entry of the current layer from its header and the data that keep wrote.
