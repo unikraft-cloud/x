@@ -18,6 +18,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/tonistiigi/units v0.0.0-20180711220420-6950e57a87ea
 	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce
+	golang.org/x/time v0.16.0
 	unikraft.com/x/image-spec v0.0.0-00010101000000-000000000000
 	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1
 	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8

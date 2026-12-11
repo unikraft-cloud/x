@@ -21,6 +21,7 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/errgroup"
 
+	"unikraft.com/x/image-spec/progress"
 	"unikraft.com/x/mergefs"
 )
 
@@ -43,7 +44,7 @@ func newLoadOptions(opts []LoadOpt) loadOptions {
 
 func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) (*Image, error) {
 	o := newLoadOptions(opts)
-	store = cacheMetadata(store)
+	store = cacheMetadata(progress.WrapProvider(store))
 	mfsts, err := runtimeManifests(ctx, store, desc, platform)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)
@@ -62,7 +63,7 @@ func LoadContent(ctx context.Context, store content.Provider, desc ocispec.Descr
 
 func LoadAllContent(ctx context.Context, store content.Provider, desc ocispec.Descriptor, platform platforms.MatchComparer, opts ...LoadOpt) ([]*Image, error) {
 	o := newLoadOptions(opts)
-	store = cacheMetadata(store)
+	store = cacheMetadata(progress.WrapProvider(store))
 	mfsts, err := runtimeManifests(ctx, store, desc, platform)
 	if err != nil {
 		return nil, fmt.Errorf("failed to get image manifest: %w", err)

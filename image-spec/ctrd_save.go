@@ -25,6 +25,7 @@ import (
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"golang.org/x/sync/errgroup"
 
+	"unikraft.com/x/image-spec/progress"
 	"unikraft.com/x/image-spec/reference"
 	"unikraft.com/x/log"
 )
@@ -35,6 +36,8 @@ func SaveContent(ctx context.Context, store content.Ingester, ref string, images
 
 // saveContent saves images to store, and their index to tagged.
 func saveContent(ctx context.Context, store, tagged content.Ingester, ref string, images ...*Image) (ocispec.Descriptor, error) {
+	store, tagged = progress.WrapIngester(store), progress.WrapIngester(tagged)
+
 	mfstDescs, err := saveManifests(ctx, store, ref, images...)
 	if err != nil {
 		return ocispec.Descriptor{}, err
@@ -62,7 +65,7 @@ func saveContent(ctx context.Context, store, tagged content.Ingester, ref string
 // SaveManifest saves image to store as a manifest, without an index, and
 // returns its index entry.
 func SaveManifest(ctx context.Context, store content.Ingester, ref string, image *Image) (ocispec.Descriptor, error) {
-	descs, err := saveManifests(ctx, store, ref, image)
+	descs, err := saveManifests(ctx, progress.WrapIngester(store), ref, image)
 	if err != nil {
 		return ocispec.Descriptor{}, err
 	}
