@@ -9,11 +9,13 @@ import (
 	"archive/tar"
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
 	"errors"
 	"fmt"
 	"io"
 	"io/fs"
+	"maps"
 	"os"
 	"path"
 	"slices"
@@ -93,6 +95,8 @@ type merger struct {
 	pendingDirs map[string]map[string]struct{} // the subdirectories of each directory that have pending targets below
 	seen        map[string]*seenRec
 	cands       map[string]*Inode
+	candAt      map[string]int32      // the index of the entry that gave each candidate of the current layer
+	dangled     map[string]int32      // the directories of danglePending in the current layer: the last entry with replace, or -1
 	above       map[string]aboveLinks // the answers of pendingAbove in the current layer
 	stored      int64                 // bytes of file data in the spool or in memory, for WithMaxSize
 	moved       int64                 // bytes of hidden data that a link copied to the spool or to memory, counted in stored
@@ -232,6 +236,8 @@ func (m *merger) readLayer(ctx context.Context, l int32) error {
 	}
 	m.seen = map[string]*seenRec{}
 	m.cands = map[string]*Inode{}
+	m.candAt = map[string]int32{}
+	m.dangled = map[string]int32{}
 	m.above = map[string]aboveLinks{}
 	for i := int32(0); ; i++ {
 		hdr, err := tr.Next()
@@ -398,7 +404,7 @@ func (m *merger) entry(tr *tar.Reader, hdr *tar.Header, l, i int32) error {
 	dir, base := splitName(name)
 	if strings.HasPrefix(base, whPrefix) && !aufs {
 		if base == whOpaque {
-			m.danglePending(dir, l, false)
+			m.danglePending(dir, i, false)
 			if d := m.dirFor(dir, l, i); d != nil {
 				d.opaque = max(d.opaque, rankOf(l, 0))
 			}
@@ -469,14 +475,14 @@ func (m *merger) entry(tr *tar.Reader, hdr *tar.Header, l, i int32) error {
 
 	if len(m.pending) > 0 {
 		if !isDirHdr(hdr) {
-			m.danglePending(name, l, true)
+			m.danglePending(name, i, true)
 		}
 		if need, ok := m.pendingAbove(name, l); ok {
 			c, err := m.candidate(tr, hdr, name, l, i, vis, need)
 			if err != nil {
 				return err
 			}
-			m.cands[name] = c
+			m.cands[name], m.candAt[name] = c, i
 		}
 	}
 	if rec := m.seen[name]; !visible && rec != nil && rec.index == i && rec.hdr != nil && !rec.filled {
@@ -637,7 +643,7 @@ func (m *merger) whiteout(dir, name string, l, i int32) {
 				m.cands[target] = nil
 			}
 		}
-		m.danglePending(target, l, false)
+		m.danglePending(target, i, false)
 	}
 	parent := m.dirFor(dir, l, i)
 	if parent == nil {
@@ -1098,7 +1104,7 @@ func (m *merger) candidate(tr *tar.Reader, hdr *tar.Header, name string, l, i in
 	return ino, m.fill(ino, tr, hdr, rankOf(l, i))
 }
 
-// countUnder adds d to the count of pending targets below each parent directory of name, and keeps the indexes of danglePending.
+// countUnder adds d to the count of pending targets below each parent directory of name, and keeps the indexes of resolveDangles.
 func (m *merger) countUnder(name string, d int) {
 	dir, _ := splitName(name)
 	indexSet(m.pendingIn, dir, name, d > 0)
@@ -1133,26 +1139,53 @@ func indexSet(idx map[string]map[string]struct{}, dir, key string, add bool) {
 	}
 }
 
-// danglePending makes dangling the upper links that wait for a path below dir, also for entries of layer l with replace.
-func (m *merger) danglePending(dir string, l int32, replace bool) {
+// danglePending notes that entry i makes dangling the upper links that wait for a path below dir. With replace, it does
+// this also for the paths that an earlier entry of the layer gave. resolveDangles applies it at the end of the layer.
+func (m *merger) danglePending(dir string, i int32, replace bool) {
 	if m.under[dir] == 0 {
 		return
 	}
-	// Walk only the directories below dir that have pending targets.
-	dirs := []string{dir}
-	for len(dirs) > 0 {
-		d := dirs[len(dirs)-1]
-		dirs = dirs[:len(dirs)-1]
-		for name := range m.pendingIn[d] {
-			if _, ok := m.pendingAbove(name, l); !ok {
-				continue
-			}
-			if _, ok := m.cands[name]; !ok || replace {
-				m.cands[name] = nil
-			}
+	if replace {
+		m.dangled[dir] = i
+	} else if _, ok := m.dangled[dir]; !ok {
+		m.dangled[dir] = -1
+	}
+}
+
+// resolveDangles gives a nil candidate to the targets below the directories of danglePending: to those without a
+// candidate, and to those whose candidate comes before an entry with replace. It walks each directory one time.
+func (m *merger) resolveDangles(l int32) {
+	starts := slices.SortedFunc(maps.Keys(m.dangled), func(a, b string) int { return cmp.Compare(len(a), len(b)) })
+	type walk struct {
+		dir     string
+		replace int32 // the last entry with replace at the directory or above it, -1 if none
+	}
+	seen := map[string]bool{}
+	for _, start := range starts {
+		// A directory comes after the directories above it, so a walk from one of these did it already.
+		if seen[start] {
+			continue
 		}
-		for sub := range m.pendingDirs[d] {
-			dirs = append(dirs, sub)
+		stack := []walk{{start, -1}}
+		for len(stack) > 0 {
+			w := stack[len(stack)-1]
+			stack = stack[:len(stack)-1]
+			seen[w.dir] = true
+			if at, ok := m.dangled[w.dir]; ok {
+				w.replace = max(w.replace, at)
+			}
+			for name := range m.pendingIn[w.dir] {
+				if _, ok := m.pendingAbove(name, l); !ok {
+					continue
+				}
+				at, cand := m.candAt[name]
+				if _, ok := m.cands[name]; !ok || (cand && at < w.replace) {
+					m.cands[name] = nil
+				}
+			}
+			for sub := range m.pendingDirs[w.dir] {
+				stack = append(stack, walk{sub, w.replace})
+			}
 		}
 	}
 }
@@ -1160,6 +1193,7 @@ func (m *merger) danglePending(dir string, l int32, replace bool) {
 // resolvePending gives the last entry of layer l at a path to the links that
 // wait for that path. A nil candidate makes the links dangling.
 func (m *merger) resolvePending(l int32) error {
+	m.resolveDangles(l)
 	for name, c := range m.cands {
 		var canon *Inode
 		ps := m.pending[name]
