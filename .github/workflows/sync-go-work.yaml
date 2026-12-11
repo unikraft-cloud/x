@@ -11,12 +11,12 @@ on:
         type: string
         required: true
       gh_client_id:
-        description: Client ID of a GitHub App to mint a token from, instead of using gh_pat
+        description: Client ID of a GitHub App to mint a token from, instead of the octo-sts sync-go-work identity
         type: string
         required: false
     secrets:
       gh_pat:
-        description: GitHub PAT used to push the commit and start the pull request checks
+        description: GitHub PAT used to push the commit, instead of the octo-sts sync-go-work identity
         required: false
       gh_private_key:
         description: Private key of the GitHub App in gh_client_id
@@ -29,10 +29,14 @@ jobs:
   sync:
     runs-on: ubuntu-latest
 
+    permissions:
+      contents: read
+      id-token: write
+
     env:
-      # Direct runs have no inputs, so they use this repository's App.
-      APP_CLIENT_ID: ${{ inputs.gh_client_id || vars.TOOLING_APP_CLIENT_ID }}
-      HAS_APP_PRIVATE_KEY: ${{ (secrets.gh_private_key || secrets.TOOLING_APP_PRIVATE_KEY) != '' }}
+      HAS_PAT: ${{ secrets.gh_pat != '' }}
+      APP_CLIENT_ID: ${{ inputs.gh_client_id }}
+      HAS_APP_PRIVATE_KEY: ${{ secrets.gh_private_key != '' }}
 
     if: >-
       github.actor == 'dependabot[bot]' &&
@@ -45,24 +49,30 @@ jobs:
     steps:
       - name: Mint a token of the GitHub App
         id: app-token
-        if: env.APP_CLIENT_ID != '' && env.HAS_APP_PRIVATE_KEY == 'true'
+        if: env.HAS_PAT != 'true' && env.APP_CLIENT_ID != '' && env.HAS_APP_PRIVATE_KEY == 'true'
         uses: actions/create-github-app-token@64ab729a6294000f5aa4a4bc0b73d1f32bc45510 # v3.3.0
         with:
           client-id: ${{ env.APP_CLIENT_ID }}
-          private-key: ${{ secrets.gh_private_key || secrets.TOOLING_APP_PRIVATE_KEY }}
+          private-key: ${{ secrets.gh_private_key }}
           repositories: ${{ github.event.repository.name }}
           permission-contents: write
 
+      - name: Mint a token from octo-sts
+        id: octo-sts
+        if: env.HAS_PAT != 'true' && steps.app-token.outputs.token == ''
+        uses: octo-sts/action@f603d3be9d8dd9871a265776e625a27b00effe05 # v1.1.1
+        with:
+          scope: ${{ github.repository_owner }}
+          identity: sync-go-work
+
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          token: ${{ steps.app-token.outputs.token || secrets.gh_pat }}
+          token: ${{ secrets.gh_pat || steps.app-token.outputs.token || steps.octo-sts.outputs.token }}
 
       - name: Setup go
         uses: unikraft-cloud/x/.github/actions/setup-go@prod-staging
         with:
-          gh_pat: ${{ steps.app-token.outputs.token || secrets.gh_pat }}
-          gh_client_id: ${{ env.APP_CLIENT_ID }}
-          gh_private_key: ${{ secrets.gh_private_key || secrets.TOOLING_APP_PRIVATE_KEY }}
+          gh_pat: ${{ secrets.gh_pat || steps.app-token.outputs.token || steps.octo-sts.outputs.token }}
           goprivate: ${{ inputs.goprivate }}
 
       - name: Refresh go.work.sum
