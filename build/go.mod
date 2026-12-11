@@ -29,6 +29,7 @@ require (
 	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1
 	unikraft.com/x/kraftfile v0.0.0-20261016161647-b131a3b8e05d
 	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8
+	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334
 )
 
 require (
@@ -112,7 +113,6 @@ require (
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 	unikraft.com/cloud/sdk v0.4.1-staging.10 // indirect
-	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334 // indirect
 )
 
 replace (
