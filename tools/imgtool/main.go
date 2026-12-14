@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/alecthomas/kong"
+	"github.com/charmbracelet/colorprofile"
 	distref "github.com/distribution/reference"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/tonistiigi/units"
@@ -23,6 +24,7 @@ import (
 	imagespec "unikraft.com/x/image-spec"
 	"unikraft.com/x/image-spec/reference"
 	"unikraft.com/x/image-spec/schemes"
+	"unikraft.com/x/kingkong"
 	"unikraft.com/x/log"
 	"unikraft.com/x/version"
 )
@@ -257,6 +259,8 @@ func main() {
 	kctx := kong.Parse(
 		cli,
 		kong.Name("imgtool"),
+		kong.Help(kingkong.HelpPrinter(version.Version)),
+		kong.Writers(colorprofile.NewWriter(os.Stdout, os.Environ()), colorprofile.NewWriter(os.Stderr, os.Environ())),
 		kong.Description("Image tool"),
 		kong.BindTo(ctx, (*context.Context)(nil)),
 	)
