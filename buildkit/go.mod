@@ -9,8 +9,8 @@ require (
 	github.com/stretchr/testify v1.12.1
 	google.golang.org/grpc v1.85.0
 	unikraft.com/cloud/sdk v0.4.1-staging.10
-	unikraft.com/x/integration v0.0.0-20261029083025-f2d161e6abc8
-	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8
+	unikraft.com/x/integration v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
@@ -20,6 +20,11 @@ require (
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
 	github.com/cespare/xxhash/v2 v2.3.0 // indirect
+	github.com/charmbracelet/colorprofile v0.4.3 // indirect
+	github.com/charmbracelet/x/ansi v0.11.9 // indirect
+	github.com/charmbracelet/x/term v0.2.2 // indirect
+	github.com/clipperhouse/displaywidth v0.11.0 // indirect
+	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/containerd/containerd/api v1.12.0 // indirect
 	github.com/containerd/containerd/v2 v2.4.2 // indirect
 	github.com/containerd/continuity v0.5.0 // indirect
@@ -44,8 +49,10 @@ require (
 	github.com/in-toto/in-toto-golang v0.11.0 // indirect
 	github.com/invopop/jsonschema v0.14.0 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
+	github.com/lucasb-eyer/go-colorful v1.4.1 // indirect
 	github.com/mattn/go-colorable v0.1.16 // indirect
 	github.com/mattn/go-isatty v0.0.24 // indirect
+	github.com/mattn/go-runewidth v0.0.31 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
 	github.com/moby/locker v1.0.1 // indirect
 	github.com/moby/moby/api v1.56.1 // indirect
@@ -56,7 +63,6 @@ require (
 	github.com/pb33f/ordered-map/v2 v2.3.1 // indirect
 	github.com/pkg/errors v0.9.1 // indirect
 	github.com/planetscale/vtprotobuf v0.6.1-0.20240319094008-0393e58bdf10 // indirect
-	github.com/rogpeppe/go-internal v1.16.0 // indirect
 	github.com/rs/zerolog v1.35.1 // indirect
 	github.com/santhosh-tekuri/jsonschema/v5 v5.3.1 // indirect
 	github.com/secure-systems-lab/go-securesystemslib v0.11.0 // indirect
@@ -65,6 +71,7 @@ require (
 	github.com/tonistiigi/fsutil v0.0.0-20261103091533-a72de9dcf763 // indirect
 	github.com/tonistiigi/go-csvvalue v0.0.0-20240814133006-030d3b2625d0 // indirect
 	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce // indirect
+	github.com/xo/terminfo v1.0.0 // indirect
 	go.opentelemetry.io/auto/sdk v1.2.1 // indirect
 	go.opentelemetry.io/contrib/instrumentation/google.golang.org/grpc/otelgrpc v0.71.0 // indirect
 	go.opentelemetry.io/contrib/instrumentation/net/http/httptrace/otelhttptrace v0.71.0 // indirect
@@ -90,9 +97,12 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
-	unikraft.com/x/dockerfile v0.0.0-20261117112737-6700b805fc2e // indirect
-	unikraft.com/x/image-spec v0.0.0-20260930145451-e11e6b4df7f4 // indirect
-	unikraft.com/x/kraftfile v0.0.0-20261016161647-b131a3b8e05d // indirect
+	unikraft.com/x/compress v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/dockerfile v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/image-spec v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/kraftfile v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/mergefs v0.0.0-20261214091856-0e2c8f36abea // indirect
 )
 
 replace (

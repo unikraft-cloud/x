@@ -13,7 +13,7 @@ require (
 	go.opentelemetry.io/otel/sdk v1.47.0
 	go.opentelemetry.io/otel/sdk/metric v1.47.0
 	go.opentelemetry.io/otel/trace v1.47.0
-	unikraft.com/x/log v0.0.0-20261001175239-9a0204088d3c
+	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (

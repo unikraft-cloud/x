@@ -141,9 +141,9 @@ google.golang.org/protobuf v1.36.12 h1:pJOKDDOyeXErUroCihFAd5LQuwXBSpVnKGrj5o/fw
 google.golang.org/protobuf v1.36.12/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j23XfzDpco=
 gotest.tools/v3 v3.5.2 h1:7koQfIKdy+I8UTetycgUqXWSDwpgv193Ka+qRsmBY8Q=
 gotest.tools/v3 v3.5.2/go.mod h1:LtdLGcnqToBH83WByAAi/wiwSFCArdFIUV/xxN4pcjA=
-unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1 h1:lHwF5RTja4fkRwTkaKAL5AgptGlKQwvoy6nTerlU3ng=
-unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1/go.mod h1:vo9bZ+jvpuRggM8Bt+7mUV3HhDYHz6cuscOU1YOr/oE=
-unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8 h1:bWuK++umow5Ua8JRjD5TWkB0H0hbiupmGQvl1d9Iq1M=
-unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8/go.mod h1:XCwOFKbAMvfdyLfU/pRVtW5lqHu60urteiLHDmsj7tc=
-unikraft.com/x/version v0.0.0-20260820125443-440a3baf80b8 h1:Q5U/RH2J3UO29W2fYYhL8DTONl2p6PHQq+r/n6Lx7i8=
-unikraft.com/x/version v0.0.0-20260820125443-440a3baf80b8/go.mod h1:JFPFNcsa3935zxXNdL7Xm4Tfku/I4shRB1MMiNOU4p4=
+unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea h1:KXkjIRGadJapOLNzpaAT0l2cbr4VWObWyhixMyR+KH0=
+unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea/go.mod h1:yqeazZ+0TzAq8rUrLZs9XWcBM0Ie3Tb+c1NoRQWoof8=
+unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea h1:/meRl5f8SWK4fhg5y7VTzuxkkVJOmlhVgID5M/uVYww=
+unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea/go.mod h1:2Umf7jfU7Up1qP5K4neIrGYiHiOJuhmvyD2fIYefwaM=
+unikraft.com/x/version v0.0.0-20261214091856-0e2c8f36abea h1:yk7COralDwBCdBsaKRepLpSoCMohltsaKeY0JAzgkM4=
+unikraft.com/x/version v0.0.0-20261214091856-0e2c8f36abea/go.mod h1:C/hdHOlO4iAiO0AZJeW5g4yQznpINNHNXOJAmwD5ogs=

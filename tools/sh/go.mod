@@ -9,9 +9,9 @@ replace unikraft.com/x/shell => ../../shell
 replace mvdan.cc/sh/v3 => mvdan.cc/sh/v3 v3.14.1-0.20261019164542-27edea01b10f
 
 require (
-	unikraft.com/x/shell v0.0.0-20260917082858-916d9555ace3
-	unikraft.com/x/signal v0.0.0-20260917082858-916d9555ace3
-	unikraft.com/x/stdio v0.0.0-20260828231716-926f8701e2a7
+	unikraft.com/x/shell v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/signal v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/stdio v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
@@ -47,8 +47,7 @@ require (
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/term v0.48.0 // indirect
 	mvdan.cc/sh/v3 v3.14.1 // indirect
-	unikraft.com/x/colors v0.0.0-20260904140856-1944f6df62e1 // indirect
-	unikraft.com/x/guesstermwidth v0.0.0-20260904140856-1944f6df62e1 // indirect
-	unikraft.com/x/io v0.0.0-20260917091642-9e44538566da // indirect
-	unikraft.com/x/log v0.0.0-20261001175239-9a0204088d3c // indirect
+	unikraft.com/x/colors v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea // indirect
 )

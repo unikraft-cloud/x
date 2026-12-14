@@ -7,9 +7,9 @@ require (
 	github.com/moby/buildkit v0.34.2
 	github.com/stretchr/testify v1.12.1
 	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce
-	unikraft.com/x/dockerfile v0.0.0-20261117112737-6700b805fc2e
-	unikraft.com/x/image-spec v0.0.0-20260930145451-e11e6b4df7f4
-	unikraft.com/x/kraftfile v0.0.0-20261016161647-b131a3b8e05d
+	unikraft.com/x/dockerfile v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/image-spec v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/kraftfile v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
@@ -80,10 +80,10 @@ require (
 	google.golang.org/protobuf v1.36.12 // indirect
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
-	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860 // indirect
-	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1 // indirect
-	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8 // indirect
-	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334 // indirect
+	unikraft.com/x/compress v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/mergefs v0.0.0-20261214091856-0e2c8f36abea // indirect
 )
 
 replace (

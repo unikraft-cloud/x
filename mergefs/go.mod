@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	github.com/stretchr/testify v1.12.1
 	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce
-	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1
+	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (

@@ -62,5 +62,5 @@ golang.org/x/sys v0.50.0/go.mod h1:hNLxWAXmnKAxqDtdwIYC4bM9oQPEecfsnNMuSxOs3og=
 golang.org/x/xerrors v0.0.0-20191204190536-9bdfabe68543/go.mod h1:I/5z698sn9Ka8TeJc9MKroUUfqBBauWjQqLJ2OPfmY0=
 tailscale.com v1.104.6 h1:VjIuSsyFQ2Bp+HOtgbZCCJ7ZFTL+fULop5gmUF2bBIA=
 tailscale.com v1.104.6/go.mod h1:RROMXOJKiSHdVBeNtruULbCtqamzizsDgqQRYlCHclM=
-unikraft.com/x/ptr v0.0.0-20260126094137-ab6e717e5679 h1:ohptI7loX492JCbbn6yk13hAxysZHyGIZWN8hTw3080=
-unikraft.com/x/ptr v0.0.0-20260126094137-ab6e717e5679/go.mod h1:une+KauhLNYkBFnT0R4bzVvD8bJ54xACjXMBPMnc5ig=
+unikraft.com/x/ptr v0.0.0-20261214091856-0e2c8f36abea h1:v+ChFoj4yTkc6r9YVYYR+JyiawubQ7pep/Hzno8z36I=
+unikraft.com/x/ptr v0.0.0-20261214091856-0e2c8f36abea/go.mod h1:wwyLI1sKgiJcXKKZ0R2dmqHtySjM8/C3XLFmBHMbAA8=

@@ -8,8 +8,8 @@ require (
 	github.com/charmbracelet/x/ansi v0.11.9
 	github.com/stretchr/testify v1.12.1
 	gotest.tools/v3 v3.5.2
-	unikraft.com/x/colors v0.0.0-20260904140856-1944f6df62e1
-	unikraft.com/x/guesstermwidth v0.0.0-20260904140856-1944f6df62e1
+	unikraft.com/x/colors v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/guesstermwidth v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
@@ -27,7 +27,6 @@ require (
 	github.com/rivo/uniseg v0.4.7 // indirect
 	github.com/xo/terminfo v1.0.0 // indirect
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
-	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 	golang.org/x/sync v0.25.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 )

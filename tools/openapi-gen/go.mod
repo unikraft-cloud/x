@@ -13,11 +13,11 @@ require (
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/sync v0.25.0
 	gopkg.in/yaml.v3 v3.0.1
-	unikraft.com/x/kingkong v0.0.0-20260813113709-544c471e0bc9
+	unikraft.com/x/kingkong v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
-	charm.land/lipgloss/v2 v2.0.6 // indirect
+	charm.land/lipgloss/v2 v2.1.2-0.20261126165533-22b09d7f3566 // indirect
 	dario.cat/mergo v1.0.2 // indirect
 	github.com/Masterminds/goutils v1.1.1 // indirect
 	github.com/Masterminds/semver/v3 v3.5.0 // indirect
@@ -59,11 +59,10 @@ require (
 	go.yaml.in/yaml/v3 v3.0.5 // indirect
 	go.yaml.in/yaml/v4 v4.0.0 // indirect
 	golang.org/x/crypto v0.59.0 // indirect
-	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 	golang.org/x/net v0.62.0 // indirect
 	golang.org/x/sys v0.50.0 // indirect
 	golang.org/x/text v0.44.0 // indirect
 	gopkg.in/warnings.v0 v0.1.2 // indirect
-	unikraft.com/x/colors v0.0.0-20260904140856-1944f6df62e1 // indirect
-	unikraft.com/x/guesstermwidth v0.0.0-20260904140856-1944f6df62e1 // indirect
+	unikraft.com/x/colors v0.0.0-20261214091856-0e2c8f36abea // indirect
+	unikraft.com/x/guesstermwidth v0.0.0-20261214091856-0e2c8f36abea // indirect
 )

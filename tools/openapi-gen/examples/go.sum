@@ -112,5 +112,5 @@ google.golang.org/protobuf v1.36.12/go.mod h1:HTf+CrKn2C3g5S8VImy6tdcUvCska2kB7j
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
 gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 gopkg.in/yaml.v3 v3.0.1/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
-unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8 h1:bWuK++umow5Ua8JRjD5TWkB0H0hbiupmGQvl1d9Iq1M=
-unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8/go.mod h1:XCwOFKbAMvfdyLfU/pRVtW5lqHu60urteiLHDmsj7tc=
+unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea h1:/meRl5f8SWK4fhg5y7VTzuxkkVJOmlhVgID5M/uVYww=
+unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea/go.mod h1:2Umf7jfU7Up1qP5K4neIrGYiHiOJuhmvyD2fIYefwaM=

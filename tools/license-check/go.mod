@@ -8,7 +8,7 @@ require (
 	github.com/go-git/go-billy/v5 v5.9.2
 	github.com/go-git/go-git/v5 v5.19.3
 	github.com/stretchr/testify v1.12.1
-	unikraft.com/x/version v0.0.0-20260820125443-440a3baf80b8
+	unikraft.com/x/version v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
