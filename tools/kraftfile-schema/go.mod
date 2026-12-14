@@ -6,6 +6,7 @@ replace unikraft.com/x/kraftfile => ../../kraftfile
 
 require (
 	github.com/alecthomas/kong v1.17.0
+	github.com/charmbracelet/colorprofile v0.4.3
 	unikraft.com/x/kingkong v0.0.0-20261214091856-0e2c8f36abea
 	unikraft.com/x/kraftfile v0.0.0-20261214091856-0e2c8f36abea
 )
@@ -14,7 +15,6 @@ require (
 	charm.land/lipgloss/v2 v2.1.2-0.20261126165533-22b09d7f3566 // indirect
 	github.com/bahlo/generic-list-go v0.2.0 // indirect
 	github.com/buger/jsonparser v1.1.2 // indirect
-	github.com/charmbracelet/colorprofile v0.4.3 // indirect
 	github.com/charmbracelet/ultraviolet v0.0.0-20260812204455-68fa937c71be // indirect
 	github.com/charmbracelet/x/ansi v0.11.9 // indirect
 	github.com/charmbracelet/x/term v0.2.2 // indirect
