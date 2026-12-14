@@ -19,8 +19,10 @@ import (
 	distref "github.com/distribution/reference"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/tonistiigi/units"
+	"golang.org/x/time/rate"
 
 	imagespec "unikraft.com/x/image-spec"
+	"unikraft.com/x/image-spec/progress"
 	"unikraft.com/x/image-spec/reference"
 	"unikraft.com/x/image-spec/schemes"
 	"unikraft.com/x/log"
@@ -181,6 +183,8 @@ func (c *CopyCmd) Run(ctx context.Context) error {
 		return fmt.Errorf("parsing image destination: %w", err)
 	}
 
+	ctx = progress.WithTracker(ctx, progress.WithLimiter(&loggingTracker{logger: log.G(ctx)}, rate.NewLimiter(0, 0)))
+
 	// One accessor reaches both, so it reaches the registry of each insecure side over plain HTTP.
 	var hosts []string
 	for _, side := range []struct {
@@ -225,6 +229,28 @@ func (c *DeleteCmd) Run(ctx context.Context) error {
 		return err
 	}
 	return nil
+}
+
+type loggingTracker struct {
+	logger *log.Logger
+}
+
+func (t *loggingTracker) Update(p progress.Progress) {
+	if p.Completed.IsZero() {
+		t.logger.Debug().
+			Str("digest", p.Descriptor.Digest.String()).
+			Str("action", string(p.Action)).
+			Int64("size", p.Descriptor.Size).
+			Msg("transfer started")
+		return
+	}
+	t.logger.Debug().
+		Str("digest", p.Descriptor.Digest.String()).
+		Str("action", string(p.Action)).
+		Int64("current", p.Current).
+		Int64("size", p.Descriptor.Size).
+		Dur("duration", p.Completed.Sub(p.Started)).
+		Msg("transfer ended")
 }
 
 func name(ref reference.Reference, desc ocispec.Descriptor) string {

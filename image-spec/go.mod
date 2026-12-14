@@ -14,6 +14,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce
 	golang.org/x/sync v0.25.0
+	golang.org/x/time v0.16.0
 	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860
 	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1
 	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8

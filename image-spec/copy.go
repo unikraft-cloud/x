@@ -27,6 +27,7 @@ import (
 	"golang.org/x/sync/errgroup"
 
 	"unikraft.com/x/image-spec/contentutil"
+	"unikraft.com/x/image-spec/progress"
 	"unikraft.com/x/image-spec/reference"
 	"unikraft.com/x/image-spec/schemes"
 )
@@ -149,6 +150,8 @@ func copyContent(ctx context.Context, provider content.Provider, store, tagged c
 		return ocispec.Descriptor{}, fmt.Errorf("root %s has the media type %q, which is not that of a manifest or an index", root.Digest, root.MediaType)
 	}
 	platform = ignoringOSFeatures(platform)
+	provider = cacheMetadata(progress.WrapProvider(provider))
+	store, tagged = progress.WrapIngester(store), progress.WrapIngester(tagged)
 	var walked []ocispec.Descriptor
 	kept := map[digest.Digest][]ocispec.Descriptor{} // the entries of each index that platform selects
 	// children reads with no size limit and no digest check: give it the verified data.
@@ -260,7 +263,6 @@ func copyContent(ctx context.Context, provider content.Provider, store, tagged c
 		return ocispec.Descriptor{}, err
 	}
 	// The root comes last, so that the tag names it only when all its tree is written.
-	// TODO: the walk already read and verified these manifests and indexes, and could hand them over instead of fetching them again.
 	written := map[digest.Digest]ocispec.Descriptor{} // the new indexes, by the digest of the index they replace
 	for _, mfst := range manifests {
 		dest := store
