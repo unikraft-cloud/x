@@ -1,6 +1,6 @@
 module unikraft.com/x/kraftfile
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/invopop/jsonschema v0.14.0

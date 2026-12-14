@@ -1,6 +1,6 @@
 module unikraft.com/x/tools/kraftfile-schema
 
-go 1.27.4
+go 1.27.5
 
 replace unikraft.com/x/kraftfile => ../../kraftfile
 

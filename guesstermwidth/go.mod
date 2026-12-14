@@ -1,6 +1,6 @@
 module unikraft.com/x/guesstermwidth
 
-go 1.27.4
+go 1.27.5
 
 require github.com/charmbracelet/x/term v0.2.2
 
