@@ -1,6 +1,6 @@
 module unikraft.com/x/io
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/charmbracelet/colorprofile v0.4.3

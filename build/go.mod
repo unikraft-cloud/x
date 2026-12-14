@@ -1,6 +1,6 @@
 module unikraft.com/x/build
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/containerd/containerd/v2 v2.4.2

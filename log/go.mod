@@ -1,6 +1,6 @@
 module unikraft.com/x/log
 
-go 1.27.4
+go 1.27.5
 
 require (
 	github.com/rs/zerolog v1.35.1
