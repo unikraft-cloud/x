@@ -9,7 +9,7 @@ require (
 	github.com/stretchr/testify v1.12.1
 	golang.org/x/sys v0.50.0
 	tailscale.com v1.104.6
-	unikraft.com/x/ptr v0.0.0-20260126094137-ab6e717e5679
+	unikraft.com/x/ptr v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (

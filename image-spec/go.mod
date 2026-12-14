@@ -14,10 +14,10 @@ require (
 	github.com/stretchr/testify v1.12.1
 	github.com/unikraft/go-archivefs v0.0.0-20261124155100-7c53c03d86ce
 	golang.org/x/sync v0.25.0
-	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860
-	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1
-	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8
-	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334
+	unikraft.com/x/compress v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/mergefs v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (

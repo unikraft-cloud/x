@@ -21,14 +21,14 @@ require (
 	golang.org/x/crypto v0.59.0
 	golang.org/x/mod v0.43.0
 	google.golang.org/grpc v1.85.0
-	unikraft.com/x/buildkit v0.0.0-20261104124328-5c22d4e1ce0f
-	unikraft.com/x/compress v0.0.0-20261203140600-7a0ed6347860
-	unikraft.com/x/dockerfile v0.0.0-20261117112737-6700b805fc2e
-	unikraft.com/x/image-spec v0.0.0-20260930145451-e11e6b4df7f4
-	unikraft.com/x/integration v0.0.0-20261029083025-f2d161e6abc8
-	unikraft.com/x/io v0.0.0-20261126143640-3a5ba07339c1
-	unikraft.com/x/kraftfile v0.0.0-20261016161647-b131a3b8e05d
-	unikraft.com/x/log v0.0.0-20261113145058-65fc641f4af8
+	unikraft.com/x/buildkit v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/compress v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/dockerfile v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/image-spec v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/integration v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/kraftfile v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea
 )
 
 require (
@@ -112,7 +112,7 @@ require (
 	mvdan.cc/sh/v3 v3.14.1 // indirect
 	sigs.k8s.io/yaml v1.6.0 // indirect
 	unikraft.com/cloud/sdk v0.4.1-staging.10 // indirect
-	unikraft.com/x/mergefs v0.0.0-20261203153008-4de844191334 // indirect
+	unikraft.com/x/mergefs v0.0.0-20261214091856-0e2c8f36abea // indirect
 )
 
 replace (
