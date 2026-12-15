@@ -69,6 +69,7 @@ jobs:
         shell: bash
         run: |
           go list -m all >/dev/null
+          go list -deps tool >/dev/null
 
       - name: Push the result
         shell: bash
