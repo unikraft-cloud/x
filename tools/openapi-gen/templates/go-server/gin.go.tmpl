@@ -81,8 +81,7 @@ import (
 {{- end}}
 {{- end}}
 {{- if and $op.Responses (not (responseRawContentType $op))}}
-{{- $defaultResp := $op.Responses.Default}}
-{{- if not $defaultResp}}{{- $defaultResp = $op.Responses.Status 200}}{{- end}}
+{{- $defaultResp := successResponseRef $op}}
 {{- if and $defaultResp $defaultResp.Value}}
 {{- $respContent := jsonMedia $defaultResp.Value.Content}}
 {{- if $respContent}}
@@ -138,11 +137,14 @@ type {{$serviceName}} interface {
 {{- $method := .Method}}
 {{- $pathParams := list}}
 {{- $queryParams := list}}
+{{- $headerParams := list}}
 {{- range $op.Parameters}}
 {{- if eq .Value.In "path"}}
 {{- $pathParams = append $pathParams .Value}}
 {{- else if eq .Value.In "query"}}
 {{- $queryParams = append $queryParams .Value}}
+{{- else if and (eq .Value.In "header") (not (has (lower .Value.Name) (list "accept" "content-type" "authorization")))}}
+{{- $headerParams = append $headerParams .Value}}
 {{- end}}
 {{- end}}
 {{- $hasRequestBody := and $op.RequestBody $op.RequestBody.Value}}
@@ -171,8 +173,7 @@ type {{$serviceName}} interface {
 {{- $responseHasData := false}}
 {{- $isSSE := false}}
 {{- if $op.Responses}}
-{{- $defaultResp := $op.Responses.Default}}
-{{- if not $defaultResp}}{{- $defaultResp = $op.Responses.Status 200}}{{- end}}
+{{- $defaultResp := successResponseRef $op}}
 {{- if $defaultResp}}
 {{- if $defaultResp.Value}}
 {{- $respContent := jsonMedia $defaultResp.Value.Content}}
@@ -216,10 +217,11 @@ type {{$serviceName}} interface {
 {{- $qualifiedRespType = printf "%s.%s" $respPkg $responseType}}
 {{- end}}
 {{- if $isSSE}}
-	{{$op.OperationID}}(g *gin.Context, cancel context.CancelFunc{{range $pathParams}}, {{camelcase .Name}} {{paramToGoType .}}{{end}}{{if $hasRequestBody}}, req {{if $requestBodyIsArray}}[]*{{$qualifiedReqType}}{{else}}*{{$qualifiedReqType}}{{end}}{{end}}) <-chan *{{$qualifiedRespType}}
+	{{$op.OperationID}}(g *gin.Context, cancel context.CancelFunc{{range $pathParams}}, {{camelcase .Name}} {{paramToGoType .}}{{end}}{{range $headerParams}}, {{camelcase .Name}} {{if not .Required}}*{{end}}{{paramToGoType .}}{{end}}{{if $hasRequestBody}}, req {{if $requestBodyIsArray}}[]*{{$qualifiedReqType}}{{else}}*{{$qualifiedReqType}}{{end}}{{end}}) <-chan *{{$qualifiedRespType}}
 {{- else}}
 	{{$op.OperationID}}(g *gin.Context
 {{- range $pathParams}}, {{camelcase .Name}} {{paramToGoType .}}{{end}}
+{{- range $headerParams}}, {{camelcase .Name}} {{if not .Required}}*{{end}}{{paramToGoType .}}{{end}}
 {{- if $hasRequestBody}}, req {{if $requestBodyIsArray}}[]*{{$qualifiedReqType}}{{else}}*{{$qualifiedReqType}}{{end}}{{end}}
 {{- range $queryParams}}{{- $pt := paramToGoType .}}{{- $ptPkg := getTypePackage .}}{{- if $ptPkg}}{{- $pt = regexReplaceAll "([A-Z]\\w+)$" $pt (printf "%s.${1}" $ptPkg)}}{{- end}}, {{camelcase .Name}} {{if and (not .Required) (not (hasPrefix "[]" $pt))}}*{{end}}{{$pt}}{{end}}) ({{if $rawContentType}}io.Reader{{else if $wrapResponse}}*{{$respPrefix}}Response[{{if $responseHasData}}{{$qualifiedRespType}}Data{{else}}any{{end}}]{{else}}{{if $qualifiedRespType}}*{{$qualifiedRespType}}{{else}}any{{end}}{{end}}, int, error)
 {{- end}}
@@ -257,11 +259,14 @@ func Register{{$serviceName}}(engine gin.IRouter, service {{$serviceName}}, resp
 {{- $method := .Method}}
 {{- $pathParams := list}}
 {{- $queryParams := list}}
+{{- $headerParams := list}}
 {{- range $op.Parameters}}
 {{- if eq .Value.In "path"}}
 {{- $pathParams = append $pathParams .Value}}
 {{- else if eq .Value.In "query"}}
 {{- $queryParams = append $queryParams .Value}}
+{{- else if and (eq .Value.In "header") (not (has (lower .Value.Name) (list "accept" "content-type" "authorization")))}}
+{{- $headerParams = append $headerParams .Value}}
 {{- end}}
 {{- end}}
 {{- $hasRequestBody := and $op.RequestBody $op.RequestBody.Value}}
@@ -289,8 +294,7 @@ func Register{{$serviceName}}(engine gin.IRouter, service {{$serviceName}}, resp
 {{- $responseSchema := ""}}
 {{- $isSSE := false}}
 {{- if $op.Responses}}
-{{- $defaultResp := $op.Responses.Default}}
-{{- if not $defaultResp}}{{- $defaultResp = $op.Responses.Status 200}}{{- end}}
+{{- $defaultResp := successResponseRef $op}}
 {{- if $defaultResp}}
 {{- if $defaultResp.Value}}
 {{- $respContent := jsonMedia $defaultResp.Value.Content}}
@@ -341,6 +345,27 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 			Warn().
 			Err(err).
 			Msg("failed to bind request body")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			{{template "badRequestErrorJSON" (dict "Wrap" $wrapResponse "Prefix" $respPrefix)}}
+		}
+		return
+	}
+{{- end}}
+{{- /* Bind header params */}}
+{{- if $headerParams}}
+
+	var headers struct {
+{{- range $headerParams}}
+		{{pascalcase .Name}} {{if not .Required}}*{{end}}{{paramToGoType .}} `header:"{{.Name}}"{{if .Required}} binding:"required"{{end}}`
+{{- end}}
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
 		if handler.resp != nil {
 			handler.resp(g, http.StatusBadRequest, err)
 		} else {
@@ -453,7 +478,7 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 	g.Request = g.Request.WithContext(streamCtx)
 
 	// Call the service method to get the stream channels
-	dataCh := handler.service.{{$op.OperationID}}(g, cancel{{range $pathParams}}, params.{{pascalcase .Name}}{{end}}{{if $hasRequestBody}}, {{if $requestBodyIsArray}}body{{else}}&req{{end}}{{end}})
+	dataCh := handler.service.{{$op.OperationID}}(g, cancel{{range $pathParams}}, params.{{pascalcase .Name}}{{end}}{{range $headerParams}}, headers.{{pascalcase .Name}}{{end}}{{if $hasRequestBody}}, {{if $requestBodyIsArray}}body{{else}}&req{{end}}{{end}})
 
 	// Flush headers after calling the service.
 	g.Writer.Flush()
@@ -502,7 +527,7 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 			}
 
 			// Send the event
-			if _, err := fmt.Fprintf(g.Writer, "data: %s\n", jsonData); err != nil {
+			if _, err := fmt.Fprintf(g.Writer, "data: %s\n\n", jsonData); err != nil {
 				log.G(g.Request.Context()).
 					Warn().
 					Err(err).
@@ -515,6 +540,7 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 {{- else}}
 	resp, code, err := handler.service.{{$op.OperationID}}(g
 {{- range $pathParams}}, params.{{pascalcase .Name}}{{end}}
+{{- range $headerParams}}, headers.{{pascalcase .Name}}{{end}}
 {{- if $hasRequestBody}}{{if $requestBodyIsArray}}, body{{else}}, &req{{end}}{{end}}
 {{- range $queryParams}},
 		query.{{pascalcase .Name}}{{end}})
