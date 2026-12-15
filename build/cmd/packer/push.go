@@ -85,31 +85,10 @@ func push(args []string) error {
 			return resp.Username, resp.Secret, nil
 		}))
 	}
-	// As docker's insecure registries: TLS without verification, else plain HTTP.
-	t := http.DefaultTransport.(*http.Transport).Clone()
-	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: len(insecureHosts) > 0}
-	insecureClient := &http.Client{Transport: docker.NewHTTPFallback(t)}
-	authorizer := docker.NewDockerAuthorizer(authOpts...)
-	// The token server of an insecure registry is usually on the same host.
-	insecureAuthorizer := docker.NewDockerAuthorizer(append(authOpts, docker.WithAuthClient(insecureClient))...)
+	hosts := registryHosts(authOpts, insecureHosts)
 	// A resolver skips a digest it already pushed, so each target gets its own.
 	resolver := func() remotes.Resolver {
-		hosts := docker.ConfigureDefaultRegistries(
-			docker.WithAuthorizer(authorizer),
-			docker.WithPlainHTTP(docker.MatchLocalhost),
-		)
-		unverified := docker.ConfigureDefaultRegistries(
-			docker.WithAuthorizer(insecureAuthorizer),
-			docker.WithClient(insecureClient),
-		)
-		return docker.NewResolver(docker.ResolverOptions{
-			Hosts: func(host string) ([]docker.RegistryHost, error) {
-				if slices.Contains(insecureHosts, host) {
-					return unverified(host)
-				}
-				return hosts(host)
-			},
-		})
+		return docker.NewResolver(docker.ResolverOptions{Hosts: hosts})
 	}
 
 	named := make([]string, len(targets))
@@ -187,4 +166,35 @@ func push(args []string) error {
 		return err
 	}
 	return os.WriteFile(out, data, 0o644)
+}
+
+// A registry checks and stores a blob after its last byte, in a time that
+// grows with the blob, and only then answers. The default of containerd, 30 s,
+// fails a push of a layer of some GiB.
+const registryAnswerTimeout = 5 * time.Minute
+
+func registryHosts(authOpts []docker.AuthorizerOpt, insecureHosts []string) docker.RegistryHosts {
+	verified := docker.DefaultHTTPTransport(nil)
+	verified.ResponseHeaderTimeout = registryAnswerTimeout
+	hosts := docker.ConfigureDefaultRegistries(
+		docker.WithAuthorizer(docker.NewDockerAuthorizer(authOpts...)),
+		docker.WithClient(&http.Client{Transport: verified}),
+		docker.WithPlainHTTP(docker.MatchLocalhost),
+	)
+
+	t := http.DefaultTransport.(*http.Transport).Clone()
+	t.TLSClientConfig = &tls.Config{InsecureSkipVerify: len(insecureHosts) > 0}
+	t.ResponseHeaderTimeout = registryAnswerTimeout
+	insecureClient := &http.Client{Transport: docker.NewHTTPFallback(t)}
+	unverified := docker.ConfigureDefaultRegistries(
+		docker.WithAuthorizer(docker.NewDockerAuthorizer(append(authOpts, docker.WithAuthClient(insecureClient))...)),
+		docker.WithClient(insecureClient),
+	)
+
+	return func(host string) ([]docker.RegistryHost, error) {
+		if slices.Contains(insecureHosts, host) {
+			return unverified(host)
+		}
+		return hosts(host)
+	}
 }
