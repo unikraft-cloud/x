@@ -900,6 +900,35 @@ func manyXattrs(prefix string, n int) map[string]string {
 	return xs
 }
 
+func TestMergeLimitKeptHoles(t *testing.T) {
+	t.Parallel()
+
+	// Each lower layer has a hidden sparse file of 1 MiB, all a hole. The holes count as read over all the layers,
+	// and the data of a hidden file that is not sparse counts one time.
+	sparse := sparseTar(t, "big", 1<<20)
+	hole := func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sparse)), nil }
+	top, _ := tarLayers(t, [][]ent{{reg("big", "x")}})
+	full, _ := tarLayers(t, [][]ent{{reg("big", strings.Repeat("y", 1<<20))}, {reg("big", "x")}})
+	for _, tc := range []struct {
+		name   string
+		layers []Layer
+		err    error
+	}{
+		{"holes", []Layer{hole, hole, hole, hole, top[0]}, ErrLayersTooLarge},
+		{"data", full, nil},
+	} {
+		for _, mode := range []Option{InMemory(), WithSpoolDir(t.TempDir())} {
+			f, err := Merge(t.Context(), tc.layers, WithMaxReadSize(2<<20), mode)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err, tc.name)
+				continue
+			}
+			require.NoError(t, err, tc.name)
+			require.NoError(t, f.Close())
+		}
+	}
+}
+
 func TestXattrTooLarge(t *testing.T) {
 	t.Parallel()
 
