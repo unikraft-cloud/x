@@ -30,10 +30,12 @@ type options struct {
 	maxMeta    int64
 	maxEntries int64
 	maxRead    int64
+	maxOutput  int64
 }
 
 var (
-	// ErrTooLarge is the error of Merge when the file data is larger than WithMaxSize allows.
+	// ErrTooLarge is the error of Merge when the file data is larger than WithMaxSize allows,
+	// and of EROFS and CPIO when the output is larger than WithMaxOutputSize allows.
 	ErrTooLarge = errors.New("rootfs is too large")
 	// ErrMetaTooLarge is the error of Merge when the metadata is larger than WithMaxMetaSize allows.
 	ErrMetaTooLarge = errors.New("metadata of the rootfs is too large")
@@ -53,6 +55,10 @@ func InMemory() Option { return func(o *options) { o.inMemory = true } }
 // WithMaxSize makes Merge fail with ErrTooLarge when it holds more than n
 // bytes of file data at once, on disk or in memory.
 func WithMaxSize(n int64) Option { return func(o *options) { o.maxSize = n } }
+
+// WithMaxOutputSize makes EROFS and CPIO fail with ErrTooLarge when they would
+// write more than n bytes to dst. Merge ignores it.
+func WithMaxOutputSize(n int64) Option { return func(o *options) { o.maxOutput = n } }
 
 // WithMaxMetaSize makes Merge fail with ErrMetaTooLarge when the names, xattrs
 // and link targets of the entries, which stay in memory, add up to more than n
