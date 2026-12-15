@@ -30,6 +30,12 @@ paths:
     post:
       operationId: CreateWidget
       tags: [Widgets]
+      parameters:
+        - name: idempotency-key
+          in: header
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -103,6 +109,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: if-match
+          in: header
+          required: false
+          schema:
+            type: string
       requestBody:
         required: true
         content:
@@ -132,6 +143,11 @@ paths:
           required: true
           schema:
             type: string
+        - name: last-event-id
+          in: header
+          required: false
+          schema:
+            type: string
       responses:
         default:
           description: default
@@ -139,6 +155,34 @@ paths:
             text/event-stream:
               schema:
                 $ref: '#/components/schemas/Widget'
+  /widgets/{id}/restart:
+    post:
+      operationId: RestartWidget
+      tags: [Widgets]
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: x-tenant
+          in: header
+          required: true
+          schema:
+            type: string
+      responses:
+        '202':
+          description: Accepted
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/GetWidgetResponse'
+        4XX:
+          description: Error
+          content:
+            application/problem+json:
+              schema:
+                $ref: '#/components/schemas/GetWidgetResponse'
   /widgets/{id}/icon.png:
     get:
       operationId: GetWidgetIcon
