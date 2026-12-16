@@ -30,6 +30,7 @@ use (
 	./ringbuffer
 	./router
 	./sanitize
+	./series
 	./shell
 	./signal
 	./startstopper
