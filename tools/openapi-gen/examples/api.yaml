@@ -300,3 +300,24 @@ components:
     DeleteWidgetResponse:
       type: object
       properties: {}
+    WidgetState:
+      type: string
+      enum: [ready, broken]
+    WidgetStatus:
+      type: object
+      required: [state, broken_at, note]
+      properties:
+        state:
+          allOf:
+            - $ref: '#/components/schemas/WidgetState'
+          nullable: true
+        broken_at:
+          type: string
+          format: date-time
+          nullable: true
+        note:
+          type: string
+        fixed_at:
+          type: string
+          format: date-time
+          nullable: true

@@ -21,7 +21,7 @@ type {{$schemaName}} struct {
 {{- if $typePkg}}
 {{- $propType = regexReplaceAll "([A-Z]\\w+)$" $rawType (printf "%s.${1}" $typePkg)}}
 {{- end}}
-{{- if not $required}}
+{{- if or (not $required) $prop.Nullable}}
 	{{- if and (ne $openAPIType "array") (ne $openAPIType "object")}}
 		{{- if $typePkg}}
 		{{- $propType = printf "*%s" (regexReplaceAll "([A-Z]\\w+)$" $rawType (printf "%s.${1}" $typePkg))}}
