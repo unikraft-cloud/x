@@ -100,6 +100,7 @@ tasks:
       - ./shell
       - ./signal
       - ./stdio
+      - ./termchart
       - ./text
       - ./tui
       - ./version
@@ -135,6 +136,7 @@ tasks:
       - ./shell
       - ./signal
       - ./stdio
+      - ./termchart
       - ./tui
       - ./version
     cmds:

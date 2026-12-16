@@ -36,6 +36,7 @@ use (
 	./startstopper
 	./stdio
 	./telemetry
+	./termchart
 	./text
 	./tui
 	./version
