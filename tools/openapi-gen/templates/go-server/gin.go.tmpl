@@ -216,7 +216,14 @@ type {{$serviceName}} interface {
 {{- if $respPkg}}
 {{- $qualifiedRespType = printf "%s.%s" $respPkg $responseType}}
 {{- end}}
-{{- if $isSSE}}
+{{- $serviceStream := and $isSSE (index $op.Extensions "x-service-writes-stream")}}
+{{- if $serviceStream}}
+	{{$op.OperationID}}(g *gin.Context
+{{- range $pathParams}}, {{camelcase .Name}} {{paramToGoType .}}{{end}}
+{{- range $headerParams}}, {{camelcase .Name}} {{if not .Required}}*{{end}}{{paramToGoType .}}{{end}}
+{{- if $hasRequestBody}}, req {{if $requestBodyIsArray}}[]*{{$qualifiedReqType}}{{else}}*{{$qualifiedReqType}}{{end}}{{end}}
+{{- range $queryParams}}{{- $pt := paramToGoType .}}{{- $ptPkg := getTypePackage .}}{{- if $ptPkg}}{{- $pt = regexReplaceAll "([A-Z]\\w+)$" $pt (printf "%s.${1}" $ptPkg)}}{{- end}}, {{camelcase .Name}} {{if and (not .Required) (not (hasPrefix "[]" $pt))}}*{{end}}{{$pt}}{{end}}) error
+{{- else if $isSSE}}
 	{{$op.OperationID}}(g *gin.Context, cancel context.CancelFunc{{range $pathParams}}, {{camelcase .Name}} {{paramToGoType .}}{{end}}{{range $headerParams}}, {{camelcase .Name}} {{if not .Required}}*{{end}}{{paramToGoType .}}{{end}}{{if $hasRequestBody}}, req {{if $requestBodyIsArray}}[]*{{$qualifiedReqType}}{{else}}*{{$qualifiedReqType}}{{end}}{{end}}) <-chan *{{$qualifiedRespType}}
 {{- else}}
 	{{$op.OperationID}}(g *gin.Context
@@ -455,7 +462,24 @@ func (handler *{{$serviceName}}Handler) {{camelcase $op.OperationID}}(g *gin.Con
 	}
 {{- end}}
 {{- /* Call the service method */}}
-{{- if $isSSE}}
+{{- $serviceStream := and $isSSE (index $op.Extensions "x-service-writes-stream")}}
+{{- if $serviceStream}}
+	// The service writes the stream of Server-Sent Events itself.  It returns
+	// an error only before it writes anything.
+	if err := handler.service.{{$op.OperationID}}(g
+{{- range $pathParams}}, params.{{pascalcase .Name}}{{end}}
+{{- range $headerParams}}, headers.{{pascalcase .Name}}{{end}}
+{{- if $hasRequestBody}}{{if $requestBodyIsArray}}, body{{else}}, &req{{end}}{{end}}
+{{- range $queryParams}},
+		query.{{pascalcase .Name}}{{end}}); err != nil {
+		code := http.StatusInternalServerError
+		if handler.resp != nil {
+			handler.resp(g, code, err)
+		} else {
+			{{template "serviceErrorJSON" (dict "Wrap" $wrapResponse "Prefix" $respPrefix)}}
+		}
+	}
+{{- else if $isSSE}}
 	// Handle streaming response with Server-Sent Events (SSE)
 	g.Header("Content-Type", "text/event-stream")
 	g.Header("Cache-Control", "no-cache")

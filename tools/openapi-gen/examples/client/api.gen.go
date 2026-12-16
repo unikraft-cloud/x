@@ -248,6 +248,39 @@ func (s *WidgetsService) RestartWidget(ctx context.Context, id string, xTenant s
 	return &result, nil
 }
 
+// TailWidgetOpts contains optional parameters for TailWidget.
+type TailWidgetOpts struct {
+	LastEventId *string
+	Tail        *int32
+}
+
+// TailWidget
+func (s *WidgetsService) TailWidget(ctx context.Context, id string, opts *TailWidgetOpts) error {
+	pathParams := map[string]string{
+		"id": fmt.Sprintf("%v", id),
+	}
+	reqPath := buildPath("/widgets/{id}/logs", pathParams)
+
+	q := url.Values{}
+	if opts != nil && opts.Tail != nil {
+		addQueryParam(q, "tail", *opts.Tail)
+	}
+	if len(q) > 0 {
+		reqPath = reqPath + "?" + q.Encode()
+	}
+
+	req, err := s.client.newRequest(ctx, "GET", reqPath, nil)
+	if err != nil {
+		return err
+	}
+	if opts != nil && opts.LastEventId != nil {
+		req.Header.Set("last-event-id", formatHeaderValue(*opts.LastEventId))
+	}
+
+	_, err = s.client.do(req, nil)
+	return err
+}
+
 // WatchWidgetOpts contains optional parameters for WatchWidget.
 type WatchWidgetOpts struct {
 	LastEventId *string

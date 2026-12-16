@@ -248,8 +248,19 @@ case. An optional header is a pointer, and a missing required header gets
 400. `Accept`, `Content-Type` and `Authorization` are not passed, as OpenAPI
 ignores them as parameters.
 
+A model field is a pointer when it is optional or `nullable`, except for
+arrays and objects. An optional field has `omitzero`, so nil leaves it out.
+A required `nullable` field has no `omitzero`, so nil sends `null`.
+
 A `text/event-stream` operation writes each item as one `data:` line followed
 by a blank line, so every item is one event.
+
+An operation with `x-service-writes-stream: true` lets the service write the
+stream itself, for example to send event IDs. Its service method takes the
+path, header, body and query parameters like any other operation, and returns
+only an `error`. It returns an error only before it writes anything; the
+template then gives the error to the `resp` hook with status 500, so that an
+early failure becomes a normal error response.
 
 ### Text helpers
 
