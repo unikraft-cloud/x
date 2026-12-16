@@ -251,6 +251,13 @@ ignores them as parameters.
 A `text/event-stream` operation writes each item as one `data:` line followed
 by a blank line, so every item is one event.
 
+An operation with `x-service-writes-stream: true` lets the service write the
+stream itself, for example to send event IDs. Its service method takes the
+path, header, body and query parameters like any other operation, and returns
+only an `error`. It returns an error only before it writes anything; the
+template then gives the error to the `resp` hook with status 500, so that an
+early failure becomes a normal error response.
+
 ### Text helpers
 
 | Function         | Signature                      | Description                                    |

@@ -37,6 +37,7 @@ type Widgets interface {
 	ListWidgets(g *gin.Context, limit *int) (*ListWidgetsResponse, int, error)
 	PatchWidget(g *gin.Context, id string, ifMatch *string, req *PatchWidgetRequest) (*GetWidgetResponse, int, error)
 	RestartWidget(g *gin.Context, id string, xTenant string) (*GetWidgetResponse, int, error)
+	TailWidget(g *gin.Context, id string, lastEventId *string, tail *int32) error
 	WatchWidget(g *gin.Context, cancel context.CancelFunc, id string, lastEventId *string) <-chan *Widget
 }
 
@@ -60,6 +61,7 @@ func RegisterWidgets(engine gin.IRouter, service Widgets, resp func(*gin.Context
 	group.Handle("GET", "/widgets", handler.listWidgets)
 	group.Handle("PATCH", "/widgets/:id", handler.patchWidget)
 	group.Handle("POST", "/widgets/:id/restart", handler.restartWidget)
+	group.Handle("GET", "/widgets/:id/logs", handler.tailWidget)
 	group.Handle("GET", "/widgets/:id/events", handler.watchWidget)
 }
 
@@ -381,6 +383,68 @@ func (handler *WidgetsHandler) restartWidget(g *gin.Context) {
 		handler.resp(g, code, resp)
 	} else {
 		g.JSON(code, resp)
+	}
+}
+
+func (handler *WidgetsHandler) tailWidget(g *gin.Context) {
+
+	var params struct {
+		Id string `uri:"id"`
+	}
+	if err := g.ShouldBindUri(&params); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request body")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+
+	var headers struct {
+		LastEventId *string `header:"last-event-id"`
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	// Bind query parameters
+	var query struct {
+		Tail *int32 `form:"tail"`
+	}
+	if err := g.ShouldBindQuery(&query); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind query parameters")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	// The service writes the stream of Server-Sent Events itself.  It returns
+	// an error only before it writes anything.
+	if err := handler.service.TailWidget(g, params.Id, headers.LastEventId,
+		query.Tail); err != nil {
+		code := http.StatusInternalServerError
+		if handler.resp != nil {
+			handler.resp(g, code, err)
+		} else {
+			g.JSON(code, gin.H{"message": err.Error()})
+		}
 	}
 }
 
