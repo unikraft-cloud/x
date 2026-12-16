@@ -96,6 +96,7 @@ tasks:
       - ./ptr
       - ./ringbuffer
       - ./sanitize
+      - ./series
       - ./shell
       - ./signal
       - ./stdio
@@ -130,6 +131,7 @@ tasks:
       - ./log
       - ./mergefs
       - ./ptr
+      - ./series
       - ./shell
       - ./signal
       - ./stdio
