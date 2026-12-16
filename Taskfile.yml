@@ -99,6 +99,7 @@ tasks:
       - ./shell
       - ./signal
       - ./stdio
+      - ./termchart
       - ./text
       - ./version
     cmds:
@@ -132,6 +133,7 @@ tasks:
       - ./shell
       - ./signal
       - ./stdio
+      - ./termchart
       - ./version
     cmds:
     - for: { var: modules }
