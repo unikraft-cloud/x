@@ -97,4 +97,9 @@ var (
 			Background(compat.AdaptiveColor{Light: Slate100, Dark: Slate900}).
 			Foreground(compat.AdaptiveColor{Light: Slate900, Dark: Slate100}).
 			Render
+
+	MeterEmpty   = compat.AdaptiveColor{Light: Slate300, Dark: Slate700}
+	MeterSafe    = compat.AdaptiveColor{Light: Emerald600, Dark: Emerald400}
+	MeterWarning = compat.AdaptiveColor{Light: Orange600, Dark: Orange400}
+	MeterDanger  = compat.AdaptiveColor{Light: Rose600, Dark: Rose400}
 )
