@@ -32,3 +32,29 @@ func TestLocalTransportRunsCommands(t *testing.T) {
 	assert.Equal(t, root+"\nhello\npiped\n", out.String())
 	assert.Equal(t, "oops\n", errOut.String())
 }
+
+func TestLocalTransportResizesWhileTheCommandExits(t *testing.T) {
+	resize := make(chan WinSize)
+	done := make(chan struct{})
+	defer close(done)
+	go func() {
+		for {
+			select {
+			case resize <- WinSize{Cols: 100, Rows: 30}:
+			case <-done:
+				return
+			}
+		}
+	}()
+
+	for range 20 {
+		var out bytes.Buffer
+		status, err := LocalTransport().Exec(t.Context(), Command{
+			Args:     []string{"true"},
+			Streams:  stdio.Stdio{Stdout: &out},
+			Terminal: &Terminal{Size: WinSize{Cols: 80, Rows: 24}, Resize: resize},
+		})
+		require.NoError(t, err)
+		assert.Zero(t, status)
+	}
+}
