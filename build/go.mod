@@ -21,15 +21,15 @@ require (
 	golang.org/x/crypto v0.61.0
 	golang.org/x/mod v0.44.0
 	google.golang.org/grpc v1.85.1
-	unikraft.com/x/buildkit v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/compress v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/dockerfile v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/image-spec v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/integration v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/io v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/kraftfile v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/log v0.0.0-20261214091856-0e2c8f36abea
-	unikraft.com/x/mergefs v0.0.0-20261214091856-0e2c8f36abea
+	unikraft.com/x/buildkit v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/compress v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/dockerfile v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/image-spec v0.0.0-20261215163554-0ee6c877b823
+	unikraft.com/x/integration v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/io v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/kraftfile v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/log v0.0.0-20261215160841-250ea457698c
+	unikraft.com/x/mergefs v0.0.0-20261215160841-250ea457698c
 )
 
 require (
