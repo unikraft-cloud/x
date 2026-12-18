@@ -195,6 +195,9 @@ func TestLinkTargetHiddenBetween(t *testing.T) {
 		{name: "file", hide: []ent{reg("d", "file")}},
 		{name: "opaque, new target", hide: []ent{opq("d"), reg("d/x", "new")}, want: "new"},
 		{name: "file after target", hide: []ent{reg("d/x", "mid"), reg("d", "file")}},
+		{name: "new target after file", hide: []ent{reg("d", "file"), dir("d"), reg("d/x", "new")}, want: "new"},
+		{name: "files around target", hide: []ent{reg("d", "file"), dir("d"), reg("d/x", "mid"), reg("d", "file")}},
+		{name: "opaques around new target", hide: []ent{opq("d"), reg("d/x", "new"), opq("d")}, want: "new"},
 	} {
 		t.Run(tt.name, func(t *testing.T) {
 			layers, _ := tarLayers(t, [][]ent{{reg("d/x", "stale")}, tt.hide, {link("a", "d/x")}})

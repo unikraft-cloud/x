@@ -30,10 +30,12 @@ type options struct {
 	maxMeta    int64
 	maxEntries int64
 	maxRead    int64
+	maxOutput  int64
 }
 
 var (
-	// ErrTooLarge is the error of Merge when the file data is larger than WithMaxSize allows.
+	// ErrTooLarge is the error of Merge when the file data is larger than WithMaxSize allows,
+	// and of EROFS and CPIO when the output is larger than WithMaxOutputSize allows.
 	ErrTooLarge = errors.New("rootfs is too large")
 	// ErrMetaTooLarge is the error of Merge when the metadata is larger than WithMaxMetaSize allows.
 	ErrMetaTooLarge = errors.New("metadata of the rootfs is too large")
@@ -54,9 +56,14 @@ func InMemory() Option { return func(o *options) { o.inMemory = true } }
 // bytes of file data at once, on disk or in memory.
 func WithMaxSize(n int64) Option { return func(o *options) { o.maxSize = n } }
 
+// WithMaxOutputSize makes EROFS and CPIO fail with ErrTooLarge when they would
+// write more than n bytes to dst. Merge ignores it.
+func WithMaxOutputSize(n int64) Option { return func(o *options) { o.maxOutput = n } }
+
 // WithMaxMetaSize makes Merge fail with ErrMetaTooLarge when the names, xattrs
 // and link targets of the entries, which stay in memory, add up to more than n
-// bytes.
+// bytes. For the memory of the xattrs, an entry with xattrs counts 384 bytes
+// more, and each xattr 192 bytes more than its name and value.
 func WithMaxMetaSize(n int64) Option { return func(o *options) { o.maxMeta = n } }
 
 // WithMaxEntries makes Merge fail with ErrTooManyEntries when the layers hold
@@ -64,7 +71,9 @@ func WithMaxMetaSize(n int64) Option { return func(o *options) { o.maxMeta = n }
 func WithMaxEntries(n int64) Option { return func(o *options) { o.maxEntries = n } }
 
 // WithMaxReadSize makes Merge fail with ErrLayersTooLarge when it reads more
-// than n bytes from the uncompressed layers, all of them together.
+// than n bytes from the uncompressed layers, all of them together. The holes
+// of a hidden sparse file that Merge keeps for a later hard link of the same
+// layer count too.
 func WithMaxReadSize(n int64) Option { return func(o *options) { o.maxRead = n } }
 
 const (

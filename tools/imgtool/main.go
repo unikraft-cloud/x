@@ -16,6 +16,7 @@ import (
 	"syscall"
 
 	"github.com/alecthomas/kong"
+	"github.com/charmbracelet/colorprofile"
 	distref "github.com/distribution/reference"
 	ocispec "github.com/opencontainers/image-spec/specs-go/v1"
 	"github.com/tonistiigi/units"
@@ -23,6 +24,7 @@ import (
 	imagespec "unikraft.com/x/image-spec"
 	"unikraft.com/x/image-spec/reference"
 	"unikraft.com/x/image-spec/schemes"
+	"unikraft.com/x/kingkong"
 	"unikraft.com/x/log"
 	"unikraft.com/x/version"
 )
@@ -31,6 +33,7 @@ type CLI struct {
 	Inspect InspectCmd `cmd:"" help:"Inspect an image"`
 	Copy    CopyCmd    `cmd:"" help:"Copy an image"`
 	Delete  DeleteCmd  `cmd:"" help:"Delete an image"`
+	Rootfs  RootfsCmd  `cmd:"" help:"Write the rootfs of an image, such as the EROFS of an image for the Docker runtime"`
 
 	Version version.VersionCmd `cmd:"" help:"Print version information."`
 }
@@ -227,7 +230,7 @@ func (c *DeleteCmd) Run(ctx context.Context) error {
 }
 
 func name(ref reference.Reference, desc ocispec.Descriptor) string {
-	result := ref.Format(reference.FormatOpts{})
+	result := ref.Format(reference.FormatOpts{OmitDigest: true})
 	if desc.Digest != "" {
 		if result != "" {
 			result += "@"
@@ -256,6 +259,8 @@ func main() {
 	kctx := kong.Parse(
 		cli,
 		kong.Name("imgtool"),
+		kong.Help(kingkong.HelpPrinter(version.Version)),
+		kong.Writers(colorprofile.NewWriter(os.Stdout, os.Environ()), colorprofile.NewWriter(os.Stderr, os.Environ())),
 		kong.Description("Image tool"),
 		kong.BindTo(ctx, (*context.Context)(nil)),
 	)

@@ -158,26 +158,28 @@ func requestBodyRequired(op *openapi3.Operation) bool {
 	return op.RequestBody.Value.Required
 }
 
-// successResponse returns an operation's success response: its lowest 2xx
+// successResponseRef returns an operation's success response: its lowest 2xx
 // response, falling back to `default`, or nil when it has neither.
-func successResponse(op *openapi3.Operation) *openapi3.Response {
+func successResponseRef(op *openapi3.Operation) *openapi3.ResponseRef {
 	if op == nil || op.Responses == nil {
 		return nil
 	}
-	var chosen *openapi3.ResponseRef
 	for _, entry := range sortedResponseCodes(op.Responses) {
 		if strings.HasPrefix(entry.Code, "2") {
-			chosen = entry.Ref
-			break
+			return entry.Ref
 		}
 	}
-	if chosen == nil {
-		chosen = op.Responses.Value("default")
-	}
-	if chosen == nil {
+	return op.Responses.Value("default")
+}
+
+// successResponse returns the value of an operation's success response (see
+// successResponseRef), or nil when it has none.
+func successResponse(op *openapi3.Operation) *openapi3.Response {
+	ref := successResponseRef(op)
+	if ref == nil {
 		return nil
 	}
-	return chosen.Value
+	return ref.Value
 }
 
 // responseJSONSchema returns the schema of an operation's success response
