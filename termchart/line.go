@@ -29,6 +29,8 @@ const (
 type axis struct {
 	unit        series.Unit
 	bottom, top float64
+	// fixed tells that the range is set by the options, not by the data.
+	fixed bool
 	// labels maps plot rows to their labels.
 	labels map[int]string
 }
@@ -37,6 +39,13 @@ type axis struct {
 // unit use the left axis, and the series of a second unit the right axis.
 func line(ss []Series, o Options) (string, error) {
 	if err := numbers(ss); err != nil {
+		return "", err
+	}
+	if err := checkMarks(o); err != nil {
+		return "", err
+	}
+	fixed, err := fixedRanges(o)
+	if err != nil {
 		return "", err
 	}
 	if o.Width < minWidth || (o.Height != 0 && o.Height < minLineHeight) {
@@ -74,16 +83,6 @@ func line(ss []Series, o Options) (string, error) {
 		l, r := units[0].String(), units[1].String()
 		header = []string{o.Style.Axis.Render(l + strings.Repeat(" ", max(o.Width-len(l)-len(r), 1)) + r)}
 	}
-	plotH, legendMax := defaultPlotRows, 0
-	if o.Height != 0 {
-		// The legend gives up rows before the plot gets fewer than minPlotRows.
-		legendMax = min(maxLegendRows, o.Height-1-len(header)-minPlotRows)
-	}
-	legend := legendRows(ss, o, legendMax)
-	if o.Height != 0 {
-		plotH = o.Height - 1 - len(legend) - len(header)
-	}
-
 	var right, oldest time.Time
 	for _, s := range ss {
 		if len(s.Points) == 0 {
@@ -114,20 +113,42 @@ func line(ss []Series, o Options) (string, error) {
 				}
 			}
 		}
-		a := axis{top: axisTop(hi, series.Unit{})}
 		if j < len(units) {
-			a.unit = units[j]
-			a.top = axisTop(hi, a.unit)
+			axes[j].unit = units[j]
 		}
+		if j < len(fixed) && fixed[j].ok {
+			axes[j].bottom, axes[j].top, axes[j].fixed = fixed[j].lo, fixed[j].hi, true
+			continue
+		}
+		for _, r := range o.RefLines {
+			if refAxis(r, len(axes)) == j {
+				lo, hi = min(lo, r.Value), max(hi, r.Value)
+			}
+		}
+		a := &axes[j]
+		a.top = axisTop(hi, a.unit)
 		if lo < 0 {
 			a.bottom = -axisTop(-lo, a.unit)
 			if hi == 0 {
 				a.top = 0
 			}
 		}
+	}
+	refs, markers := o.visibleMarks(axes, left, right, right.IsZero())
+
+	plotH, legendMax := defaultPlotRows, 0
+	if o.Height != 0 {
+		// The legend gives up rows before the plot gets fewer than minPlotRows.
+		legendMax = min(maxLegendRows, o.Height-1-len(header)-minPlotRows)
+	}
+	legend := legendRows(ss, markEntries(refs, markers, axes, o), o, legendMax)
+	if o.Height != 0 {
+		plotH = o.Height - 1 - len(legend) - len(header)
+	}
+	for j := range axes {
+		a := &axes[j]
 		labels := axisLabels([]float64{a.top, (a.top + a.bottom) / 2, a.bottom}, a.unit)
 		a.labels = map[int]string{0: labels[0], plotH / 2: labels[1], plotH - 1: labels[2]}
-		axes[j] = a
 	}
 
 	chart := timeserieslinechart.New(plotW, plotH, timeserieslinechart.WithXYSteps(0, 0))
@@ -142,14 +163,11 @@ func line(ss []Series, o Options) (string, error) {
 		}
 		// A value of the right axis is moved to the same place on the left one.
 		a, l := axes[axisOf[i]], axes[0]
-		toLeft := func(v float64) float64 {
-			return l.bottom + (v-a.bottom)*(l.top-l.bottom)/(a.top-a.bottom)
-		}
 		for r, run := range runs(s, left) {
 			name := fmt.Sprintf("%d:%d", i, r)
 			chart.SetDataSetStyle(name, o.Style.lineStyle(i))
 			for _, p := range run {
-				chart.PushDataSet(name, timeserieslinechart.TimePoint{Time: p.T, Value: toLeft(p.V)})
+				chart.PushDataSet(name, timeserieslinechart.TimePoint{Time: p.T, Value: onLeft(a, l, a.clip(p.V))})
 			}
 			names = append(names, name)
 		}
@@ -157,6 +175,7 @@ func line(ss []Series, o Options) (string, error) {
 	if len(names) > 0 {
 		chart.DrawBrailleDataSets(names)
 	}
+	drawMarks(&chart, plotW, plotH, axes, refs, markers, o.Style)
 	canvas := strings.Split(chart.View(), "\n")
 
 	lines := append(make([]string, 0, len(header)+plotH+1+len(legend)), header...)
@@ -217,22 +236,34 @@ func runs(s Series, left time.Time) [][]series.Point {
 	return out
 }
 
-// legendRows lists each series with its newest value, in its line style. The
-// series that do not fit in maxRows rows are counted. Zero means no limit.
-func legendRows(ss []Series, o Options, maxRows int) []string {
+// legendEntry is one entry of the legend: a styled glyph and a text.
+type legendEntry struct {
+	glyph, text string
+}
+
+// legendRows lists each series with its newest value, in its line style, and
+// then the extra entries. The entries that do not fit in maxRows rows are
+// counted. Zero means no limit.
+func legendRows(ss []Series, extra []legendEntry, o Options, maxRows int) []string {
 	type entry struct {
 		text string
 		w    int
 	}
-	var rows [][]entry
-	rowW := 0
+	entries := make([]legendEntry, 0, len(ss)+len(extra))
 	for i, s := range ss {
 		last := "-"
 		if p, ok := newest(s); ok {
 			last = p.Unit.Format(p.V)
 		}
-		text := ansi.Truncate(strings.TrimLeft(s.Name+" "+last, " "), o.Width-2, "…")
-		e := entry{o.Style.lineStyle(i).Render("■") + " " + o.Style.Note.Render(text), 2 + ansi.StringWidth(text)}
+		entries = append(entries, legendEntry{o.Style.lineStyle(i).Render("■"), strings.TrimLeft(s.Name+" "+last, " ")})
+	}
+	entries = append(entries, extra...)
+
+	var rows [][]entry
+	rowW := 0
+	for _, le := range entries {
+		text := ansi.Truncate(le.text, o.Width-2, "…")
+		e := entry{le.glyph + " " + o.Style.Note.Render(text), 2 + ansi.StringWidth(text)}
 		if len(rows) == 0 || rowW+rowGap+e.w > o.Width {
 			rows, rowW = append(rows, nil), -rowGap
 		}
@@ -249,7 +280,7 @@ func legendRows(ss []Series, o Options, maxRows int) []string {
 		}
 		last := rows[len(rows)-1]
 		for {
-			hidden = fmt.Sprintf("+%d more", len(ss)-shown)
+			hidden = fmt.Sprintf("+%d more", len(entries)-shown)
 			w := len(hidden)
 			for _, e := range last {
 				w += e.w + rowGap

@@ -65,14 +65,20 @@ type Style struct {
 	// Lines are the styles of the series, used again from the first when
 	// there are more series.
 	Lines []lipgloss.Style
+	// Ref is the style of the reference lines of a line chart.
+	Ref lipgloss.Style
+	// Marker is the style of the markers of a line chart.
+	Marker lipgloss.Style
 }
 
 // DefaultStyle draws the axes and the notes in gray, and the series in the
 // colors of unikraft.com/x/colors.
 var DefaultStyle = Style{
-	Title: lipgloss.NewStyle().Bold(true),
-	Axis:  lipgloss.NewStyle().Foreground(colors.Slate500),
-	Note:  lipgloss.NewStyle().Foreground(colors.Slate500),
+	Title:  lipgloss.NewStyle().Bold(true),
+	Axis:   lipgloss.NewStyle().Foreground(colors.Slate500),
+	Note:   lipgloss.NewStyle().Foreground(colors.Slate500),
+	Ref:    lipgloss.NewStyle().Foreground(colors.Slate500),
+	Marker: lipgloss.NewStyle().Foreground(colors.Slate500),
 	Lines: []lipgloss.Style{
 		lipgloss.NewStyle().Foreground(colors.Primary),
 		lipgloss.NewStyle().Foreground(colors.Success),
@@ -102,7 +108,22 @@ type Options struct {
 	// Buckets is the number of buckets of a histogram of numbers. Zero
 	// means 10.
 	Buckets int
-	Style   Style
+
+	// The fields below are for a line chart only; the other kinds ignore them.
+
+	// YMin and YMax fix the range of the left value axis, instead of a range
+	// that follows the data. The range is fixed when either is not zero, and
+	// then YMax must be above YMin. A value outside it is drawn on the edge of
+	// the plot. Y2Min and Y2Max do the same for the right axis of a chart of
+	// two units, which has the units of the second series.
+	YMin, YMax   float64
+	Y2Min, Y2Max float64
+	// RefLines are horizontal lines at a value of an axis.
+	RefLines []RefLine
+	// Markers are vertical lines at a time.
+	Markers []Marker
+
+	Style Style
 
 	// titleRows is the part of Height that the title takes.
 	titleRows int
