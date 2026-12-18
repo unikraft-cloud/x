@@ -166,6 +166,14 @@ func TestPush(t *testing.T) {
 	require.NoError(t, json.Unmarshal(get("app/blobs/"+mfst.Config.Digest.String()), &img))
 	assert.Equal(t, []string{"/app"}, img.Config.Cmd)
 
+	// Without a runtime, the image has no kernel.
+	err = run([]string{"push", "--config", cfgFile, "--auth-socket", sock, initrdFile, out, host + "/bare:tmp-x86_64"})
+	require.NoError(t, err)
+	var bare ocispec.Manifest
+	require.NoError(t, json.Unmarshal(get("bare/manifests/tmp-x86_64"), &bare))
+	require.Len(t, bare.Layers, 1)
+	assert.Contains(t, string(get("bare/blobs/"+bare.Layers[0].Digest.String())), "initrd")
+
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Contains(t, mounts, "mount="+mfst.Layers[0].Digest.String()+"&from=runtime")
