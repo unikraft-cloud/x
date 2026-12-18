@@ -49,8 +49,8 @@ func push(args []string) error {
 	if err := flags.Parse(args[1:]); err != nil {
 		return err
 	}
-	if *runtime == "" || *config == "" || flags.NArg() < 3 {
-		return errors.New("usage: packer push --runtime REF --config FILE [flags] INITRD OUT TARGET [TARGET...]")
+	if *config == "" || flags.NArg() < 3 {
+		return errors.New("usage: packer push --config FILE [flags] INITRD OUT TARGET [TARGET...]")
 	}
 	initrd, out, targets := flags.Arg(0), flags.Arg(1), flags.Args()[2:]
 
@@ -106,24 +106,26 @@ func push(args []string) error {
 		named[i] = n.String()
 	}
 
-	loc, err := imagespec.ParseLocationDefault(*runtime)
-	if err != nil {
-		return fmt.Errorf("parsing runtime reference: %w", err)
-	}
-	access := imagespec.NewAccessor(imagespec.WithResolver(resolver()))
-	res, err := access.Resolve(ctx, loc)
-	if err != nil {
-		return fmt.Errorf("resolving runtime image: %w", err)
-	}
-	match := platforms.OnlyStrict(cfg.Platform)
-	rt, err := access.Load(ctx, res, match)
-	if err != nil {
-		return fmt.Errorf("loading runtime image: %w", err)
-	}
-	defer rt.Close()
-	// Load takes a runtime that is one manifest whatever its platform.
-	if !match.Match(rt.Image.Platform) {
-		return fmt.Errorf("runtime image is %s, not %s", platforms.Format(rt.Image.Platform), platforms.Format(cfg.Platform))
+	rt := new(imagespec.Image) // without a runtime, the image has no kernel
+	if *runtime != "" {
+		loc, err := imagespec.ParseLocationDefault(*runtime)
+		if err != nil {
+			return fmt.Errorf("parsing runtime reference: %w", err)
+		}
+		access := imagespec.NewAccessor(imagespec.WithResolver(resolver()))
+		res, err := access.Resolve(ctx, loc)
+		if err != nil {
+			return fmt.Errorf("resolving runtime image: %w", err)
+		}
+		match := platforms.OnlyStrict(cfg.Platform)
+		if rt, err = access.Load(ctx, res, match); err != nil {
+			return fmt.Errorf("loading runtime image: %w", err)
+		}
+		defer rt.Close()
+		// Load takes a runtime that is one manifest whatever its platform.
+		if !match.Match(rt.Image.Platform) {
+			return fmt.Errorf("runtime image is %s, not %s", platforms.Format(rt.Image.Platform), platforms.Format(cfg.Platform))
+		}
 	}
 
 	initrdFile, err := os.Open(initrd)
