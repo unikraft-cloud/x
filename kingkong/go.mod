@@ -5,7 +5,7 @@ go 1.27.5
 require (
 	charm.land/lipgloss/v2 v2.1.2-0.20261126165533-22b09d7f3566
 	github.com/alecthomas/kong v1.17.0
-	github.com/charmbracelet/x/ansi v0.12.0
+	github.com/charmbracelet/x/ansi v0.12.1
 	github.com/stretchr/testify v1.12.1
 	gotest.tools/v3 v3.5.2
 	unikraft.com/x/colors v0.0.0-20261214091856-0e2c8f36abea
