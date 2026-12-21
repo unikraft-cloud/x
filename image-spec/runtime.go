@@ -74,7 +74,8 @@ func (k RuntimeKind) ValidateManifest(mfst ocispec.Manifest) error {
 			switch layer.MediaType {
 			case MediaTypeRom:
 				continue
-			case ocispec.MediaTypeImageLayer, images.MediaTypeDockerSchema2Layer:
+			case ocispec.MediaTypeImageLayer, images.MediaTypeDockerSchema2Layer, ocispec.MediaTypeImageLayerGzip,
+				ocispec.MediaTypeImageLayerZstd, images.MediaTypeDockerSchema2LayerGzip:
 				if layer.Annotations[AnnotationKernelPath] != "" || layer.Annotations[AnnotationKernelDbgPath] != "" || layer.Annotations[AnnotationKernelInitrdPath] != "" {
 					continue
 				}

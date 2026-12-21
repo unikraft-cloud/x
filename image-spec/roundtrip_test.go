@@ -55,6 +55,7 @@ type loadedImage struct {
 	KernelDebug      ocispec.Descriptor
 	Initrd           ocispec.Descriptor
 	Roms             []ocispec.Descriptor
+	Compression      Compression
 }
 
 func loadedImages(t *testing.T, imgs []*Image) []loadedImage {
@@ -79,6 +80,7 @@ func loadedImages(t *testing.T, imgs []*Image) []loadedImage {
 			Kernel:           source(img.Kernel),
 			KernelDebug:      source(img.KernelDebug),
 			Initrd:           source(img.Initrd),
+			Compression:      img.Compression,
 		}
 		for _, rom := range img.Roms {
 			l.Roms = append(l.Roms, source(rom))
@@ -86,6 +88,21 @@ func loadedImages(t *testing.T, imgs []*Image) []loadedImage {
 		loaded = append(loaded, l)
 	}
 	return loaded
+}
+
+// parts returns the content of the kernel, the kernel debug image, the initrd and the ROMs of img, "" for a missing part.
+func parts(t *testing.T, img *Image) []string {
+	t.Helper()
+
+	var got []string
+	for _, f := range append([]File{img.Kernel, img.KernelDebug, img.Initrd}, img.Roms...) {
+		if f == nil {
+			got = append(got, "")
+			continue
+		}
+		got = append(got, string(readInitrd(t, f)))
+	}
+	return got
 }
 
 func TestLoadSaveLoad(t *testing.T) {
@@ -119,6 +136,14 @@ func TestLoadSaveLoad(t *testing.T) {
 		}},
 		"docker for linux":      {images: docker(linuxAmd64), platform: platforms.Only(kraftcloud)},
 		"docker for kraftcloud": {images: docker(kraftcloud), platform: platforms.Only(kraftcloud)},
+		"zstd": {images: func(*testing.T) []*Image {
+			img := unikraftImage(fcIntel,
+				WithDebugKernel(NewStaticFile("kernel.dbg", []byte("debug kernel"))),
+				WithRom(NewStaticFile("rom0", []byte("first rom"))),
+			)
+			img.Compression = CompressionZstd
+			return []*Image{img}
+		}},
 	}
 	// Each backend saves the images, and loads them again for the platform.
 	backends := map[string]func(t *testing.T, name string, imgs []*Image, platform platforms.MatchComparer) (digest.Digest, []*Image){
@@ -151,6 +176,18 @@ func TestLoadSaveLoad(t *testing.T) {
 				again, second := saveLoad(t, "second", first, platform)
 
 				require.Equal(t, saved, again)
+				if tc.platform == nil {
+					for i, want := range images {
+						require.Equal(t, want.Compression, first[i].Compression)
+						require.Equal(t, parts(t, want), parts(t, first[i]))
+						for _, part := range []File{first[i].Kernel, first[i].KernelDebug, first[i].Initrd} {
+							if part != nil {
+								desc, _ := part.Source()
+								require.Equal(t, want.Compression == CompressionZstd, desc.MediaType == ocispec.MediaTypeImageLayerZstd)
+							}
+						}
+					}
+				}
 				require.Equal(t, loadedImages(t, first), loadedImages(t, second))
 				if tc.platform != nil {
 					// The save of a Docker image writes the kraftcloud image that it converts to.
