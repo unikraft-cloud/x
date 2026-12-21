@@ -20,6 +20,7 @@ import (
 	sdkmetric "go.opentelemetry.io/otel/sdk/metric"
 	"go.opentelemetry.io/otel/sdk/resource"
 	sdktrace "go.opentelemetry.io/otel/sdk/trace"
+	semconv "go.opentelemetry.io/otel/semconv/v1.43.0"
 )
 
 // Init configures OTEL tracing, metrics, and logging exporters.
@@ -34,16 +35,9 @@ func Init(ctx context.Context) (func(context.Context) error, error) {
 		return noop, nil
 	}
 
-	res, err := resource.New(ctx,
-		resource.WithFromEnv(),
-		resource.WithTelemetrySDK(),
-		resource.WithHost(),
-	)
+	res, err := newResource(ctx)
 	if err != nil {
 		return noop, err
-	}
-	if res == nil {
-		res = resource.Empty()
 	}
 
 	var shutdownFuncs []func(context.Context) error
@@ -131,4 +125,26 @@ func Init(ctx context.Context) (func(context.Context) error, error) {
 		return shutdownErr
 	}
 	return shutdown, nil
+}
+
+func newResource(ctx context.Context) (*resource.Resource, error) {
+	opts := []resource.Option{}
+	// Without a service.instance.id, the replicas of a service write into the
+	// same series, and their counters look like resets to rate() and increase().
+	if hostname, err := os.Hostname(); err == nil {
+		opts = append(opts, resource.WithAttributes(semconv.ServiceInstanceID(hostname)))
+	}
+	opts = append(opts,
+		resource.WithFromEnv(),
+		resource.WithTelemetrySDK(),
+		resource.WithHost(),
+	)
+	res, err := resource.New(ctx, opts...)
+	if err != nil {
+		return nil, err
+	}
+	if res == nil {
+		res = resource.Empty()
+	}
+	return res, nil
 }
