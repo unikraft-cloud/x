@@ -52,17 +52,22 @@ func New(ctx context.Context, cfg Config) (*Logger, error) {
 		sink = os.Stderr
 	}
 
-	var console io.Writer
+	var encode func(io.Writer) io.Writer
 	switch cfg.Type {
 	case JSONType:
-		console = sink
+		encode = func(w io.Writer) io.Writer { return w }
 	case TextType:
 		fallthrough
 	default:
-		console = zerolog.ConsoleWriter{Out: sink}
+		encode = func(w io.Writer) io.Writer { return zerolog.ConsoleWriter{Out: w} }
 	}
 
-	writer, level := console, cfg.Level
+	var console zerolog.LevelWriter = zerolog.LevelWriterAdapter{Writer: encode(sink)}
+	if isJournalStream(sink) {
+		console = newJournalWriter(sink, encode)
+	}
+
+	writer, level := io.Writer(console), cfg.Level
 
 	var err error
 	if cfg.Telemetry != nil {
@@ -73,7 +78,7 @@ func New(ctx context.Context, cfg Config) (*Logger, error) {
 			scope := cmp.Or(cfg.Telemetry.Scope, scopeName)
 			writer = zerolog.MultiLevelWriter(
 				&zerolog.FilteredLevelWriter{
-					Writer: zerolog.LevelWriterAdapter{Writer: console},
+					Writer: console,
 					Level:  cfg.Level,
 				},
 				&zerolog.FilteredLevelWriter{
