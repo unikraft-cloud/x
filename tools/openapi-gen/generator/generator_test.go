@@ -258,3 +258,80 @@ func TestRunModelsOnlyRejectsTag(t *testing.T) {
 	err := Run(Options{Input: "unused.yaml", ModelsOnly: true, Tag: []string{"Instances"}})
 	require.ErrorContains(t, err, "cannot be combined")
 }
+
+// Go does not compile a file with an unused import, so a stream that the
+// service writes imports the package of its event type only for another use.
+func TestRunServiceStreamImports(t *testing.T) {
+	t.Parallel()
+
+	const importPath = "example.com/api/common/v1"
+	const extension = "      x-service-writes-stream: true\n"
+	const parameter = `      parameters:
+        - name: kind
+          in: query
+          schema:
+            $ref: '#/components/schemas/Org.Common.Kind'
+`
+	tests := []struct {
+		name       string
+		operation  string
+		wantImport bool
+	}{
+		{name: "channel stream", wantImport: true},
+		{name: "service stream", operation: extension},
+		{name: "service stream with imported parameter", operation: extension + parameter, wantImport: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Parallel()
+
+			spec := `openapi: 3.0.0
+info:
+  title: Test
+  version: "1.0"
+paths:
+  /events:
+    get:
+      operationId: StreamEvents
+      tags: [events]
+` + tt.operation + `      responses:
+        '200':
+          description: OK
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/Org.Common.Event'
+components:
+  schemas:
+    Org.Common.Event:
+      type: object
+      properties:
+        id:
+          type: string
+    Org.Common.Kind:
+      type: string
+      enum: [created, deleted]
+`
+			dir := t.TempDir()
+			specPath := filepath.Join(dir, "spec.yaml")
+			require.NoError(t, os.WriteFile(specPath, []byte(spec), 0o600))
+			require.NoError(t, Run(Options{
+				Input:               specPath,
+				Output:              dir,
+				Templates:           "../templates/go-server",
+				Var:                 map[string]string{"package": "eventsv1"},
+				Tag:                 []string{"events"},
+				NamespaceImportPath: map[string]string{"Org.Common": importPath},
+				Flatten:             "strip",
+			}))
+
+			got, err := os.ReadFile(filepath.Join(dir, "events_gin.gen.go"))
+			require.NoError(t, err)
+			if tt.wantImport {
+				assert.Contains(t, string(got), importPath)
+			} else {
+				assert.NotContains(t, string(got), importPath)
+			}
+		})
+	}
+}
