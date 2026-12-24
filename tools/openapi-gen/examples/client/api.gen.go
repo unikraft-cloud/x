@@ -31,8 +31,13 @@ type WidgetsService struct {
 	client *Client
 }
 
+// CreateWidgetOpts contains optional parameters for CreateWidget.
+type CreateWidgetOpts struct {
+	IdempotencyKey *string
+}
+
 // CreateWidget
-func (s *WidgetsService) CreateWidget(ctx context.Context, body *CreateWidgetRequest) (*CreateWidgetResponse, error) {
+func (s *WidgetsService) CreateWidget(ctx context.Context, body *CreateWidgetRequest, opts *CreateWidgetOpts) (*CreateWidgetResponse, error) {
 	pathParams := map[string]string{}
 	reqPath := buildPath("/widgets", pathParams)
 
@@ -53,6 +58,9 @@ func (s *WidgetsService) CreateWidget(ctx context.Context, body *CreateWidgetReq
 	req, err := s.client.newRequest(ctx, "POST", reqPath, bodyReader)
 	if err != nil {
 		return nil, err
+	}
+	if opts != nil && opts.IdempotencyKey != nil {
+		req.Header.Set("idempotency-key", formatHeaderValue(*opts.IdempotencyKey))
 	}
 
 	var result CreateWidgetResponse
@@ -169,8 +177,13 @@ func (s *WidgetsService) ListWidgets(ctx context.Context, opts *ListWidgetsOpts)
 	return &result, nil
 }
 
+// PatchWidgetOpts contains optional parameters for PatchWidget.
+type PatchWidgetOpts struct {
+	IfMatch *string
+}
+
 // PatchWidget
-func (s *WidgetsService) PatchWidget(ctx context.Context, id string, body *PatchWidgetRequest) (*GetWidgetResponse, error) {
+func (s *WidgetsService) PatchWidget(ctx context.Context, id string, body *PatchWidgetRequest, opts *PatchWidgetOpts) (*GetWidgetResponse, error) {
 	pathParams := map[string]string{
 		"id": fmt.Sprintf("%v", id),
 	}
@@ -197,6 +210,9 @@ func (s *WidgetsService) PatchWidget(ctx context.Context, id string, body *Patch
 	if bodyReader != nil {
 		req.Header.Set("Content-Type", "application/merge-patch+json")
 	}
+	if opts != nil && opts.IfMatch != nil {
+		req.Header.Set("if-match", formatHeaderValue(*opts.IfMatch))
+	}
 
 	var result GetWidgetResponse
 	_, err = s.client.do(req, &result)
@@ -206,8 +222,72 @@ func (s *WidgetsService) PatchWidget(ctx context.Context, id string, body *Patch
 	return &result, nil
 }
 
+// RestartWidget
+func (s *WidgetsService) RestartWidget(ctx context.Context, id string, xTenant string) (*GetWidgetResponse, error) {
+	pathParams := map[string]string{
+		"id": fmt.Sprintf("%v", id),
+	}
+	reqPath := buildPath("/widgets/{id}/restart", pathParams)
+
+	q := url.Values{}
+	if len(q) > 0 {
+		reqPath = reqPath + "?" + q.Encode()
+	}
+
+	req, err := s.client.newRequest(ctx, "POST", reqPath, nil)
+	if err != nil {
+		return nil, err
+	}
+	req.Header.Set("x-tenant", formatHeaderValue(xTenant))
+
+	var result GetWidgetResponse
+	_, err = s.client.do(req, &result)
+	if err != nil {
+		return nil, err
+	}
+	return &result, nil
+}
+
+// TailWidgetOpts contains optional parameters for TailWidget.
+type TailWidgetOpts struct {
+	LastEventId *string
+	Tail        *int32
+}
+
+// TailWidget
+func (s *WidgetsService) TailWidget(ctx context.Context, id string, opts *TailWidgetOpts) error {
+	pathParams := map[string]string{
+		"id": fmt.Sprintf("%v", id),
+	}
+	reqPath := buildPath("/widgets/{id}/logs", pathParams)
+
+	q := url.Values{}
+	if opts != nil && opts.Tail != nil {
+		addQueryParam(q, "tail", *opts.Tail)
+	}
+	if len(q) > 0 {
+		reqPath = reqPath + "?" + q.Encode()
+	}
+
+	req, err := s.client.newRequest(ctx, "GET", reqPath, nil)
+	if err != nil {
+		return err
+	}
+	if opts != nil && opts.LastEventId != nil {
+		req.Header.Set("last-event-id", formatHeaderValue(*opts.LastEventId))
+	}
+
+	_, err = s.client.do(req, nil)
+	return err
+}
+
+// WatchWidgetOpts contains optional parameters for WatchWidget.
+type WatchWidgetOpts struct {
+	LastEventId *string
+}
+
 // WatchWidget
-func (s *WidgetsService) WatchWidget(ctx context.Context, id string) error {
+func (s *WidgetsService) WatchWidget(ctx context.Context, id string, opts *WatchWidgetOpts) error {
 	pathParams := map[string]string{
 		"id": fmt.Sprintf("%v", id),
 	}
@@ -221,6 +301,9 @@ func (s *WidgetsService) WatchWidget(ctx context.Context, id string) error {
 	req, err := s.client.newRequest(ctx, "GET", reqPath, nil)
 	if err != nil {
 		return err
+	}
+	if opts != nil && opts.LastEventId != nil {
+		req.Header.Set("last-event-id", formatHeaderValue(*opts.LastEventId))
 	}
 
 	_, err = s.client.do(req, nil)

@@ -6,7 +6,9 @@
 package main
 
 import (
+	"bufio"
 	"bytes"
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -19,6 +21,8 @@ import (
 	"strings"
 	"sync"
 	"testing"
+	"testing/synctest"
+	"time"
 
 	"github.com/containerd/containerd/v2/core/remotes/docker"
 	"github.com/google/go-containerregistry/pkg/registry"
@@ -162,7 +166,51 @@ func TestPush(t *testing.T) {
 	require.NoError(t, json.Unmarshal(get("app/blobs/"+mfst.Config.Digest.String()), &img))
 	assert.Equal(t, []string{"/app"}, img.Config.Cmd)
 
+	// Without a runtime, the image has no kernel.
+	err = run([]string{"push", "--config", cfgFile, "--auth-socket", sock, initrdFile, out, host + "/bare:tmp-x86_64"})
+	require.NoError(t, err)
+	var bare ocispec.Manifest
+	require.NoError(t, json.Unmarshal(get("bare/manifests/tmp-x86_64"), &bare))
+	require.Len(t, bare.Layers, 1)
+	assert.Contains(t, string(get("bare/blobs/"+bare.Layers[0].Digest.String())), "initrd")
+
 	mu.Lock()
 	defer mu.Unlock()
 	assert.Contains(t, mounts, "mount="+mfst.Layers[0].Digest.String()+"&from=runtime")
+}
+
+func TestRegistryHostsWaitForASlowCommit(t *testing.T) {
+	synctest.Test(t, func(t *testing.T) {
+		hosts, err := registryHosts(nil, nil)("registry.example")
+		require.NoError(t, err)
+		client := hosts[0].Client
+		srv, cli := net.Pipe()
+		defer srv.Close()
+		tr, ok := client.Transport.(*http.Transport)
+		require.True(t, ok)
+		tr.DialContext = func(context.Context, string, string) (net.Conn, error) { return cli, nil }
+		defer tr.CloseIdleConnections()
+
+		go func() {
+			req, err := http.ReadRequest(bufio.NewReader(srv))
+			if err != nil {
+				return
+			}
+			_, _ = io.Copy(io.Discard, req.Body)
+			select {
+			case <-time.After(2 * time.Minute):
+			case <-t.Context().Done():
+				return
+			}
+			_, _ = io.WriteString(srv, "HTTP/1.1 201 Created\r\nContent-Length: 0\r\n\r\n")
+		}()
+
+		req, err := http.NewRequestWithContext(t.Context(), http.MethodPut,
+			"http://registry.example/v2/app/blobs/uploads/1?digest=sha256:0", strings.NewReader("initrd"))
+		require.NoError(t, err)
+		resp, err := client.Do(req)
+		require.NoError(t, err)
+		defer resp.Body.Close()
+		assert.Equal(t, http.StatusCreated, resp.StatusCode)
+	})
 }

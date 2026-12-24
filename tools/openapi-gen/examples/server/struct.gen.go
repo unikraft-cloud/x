@@ -236,3 +236,71 @@ func (m Widget) MarshalJSON() ([]byte, error) {
 	type Alias Widget
 	return json.Marshal((Alias)(m))
 }
+
+type WidgetState string
+
+const (
+	WidgetStateReady  WidgetState = "ready"
+	WidgetStateBroken WidgetState = "broken"
+)
+
+// Values returns a slice of strings that represents all the possible values of
+// the WidgetState enum.
+func (WidgetState) Values() []WidgetState {
+	return []WidgetState{
+		WidgetStateReady,
+		WidgetStateBroken,
+	}
+}
+
+// String returns the WidgetState as a string.
+func (e WidgetState) String() string {
+	return string(e)
+}
+
+type WidgetStatus struct {
+	State    *WidgetState        `json:"state" yaml:"state"`
+	Reason   *WidgetStatusReason `json:"reason" yaml:"reason"`
+	BrokenAt *time.Time          `json:"broken_at" yaml:"broken_at"`
+	Note     string              `json:"note" yaml:"note"`
+	FixedAt  *time.Time          `json:"fixed_at,omitzero" yaml:"fixed_at,omitempty"`
+
+	// AdditionalProperties captures any JSON object members that do not map to
+	// an explicit field above.
+	AdditionalProperties map[string]jsontext.Value `json:",embed" yaml:"-"`
+}
+
+// UnmarshalJSON delegates to encoding/json/v2 so that AdditionalProperties
+// (tagged `json:",embed"`) is populated with any unknown object members.
+func (m *WidgetStatus) UnmarshalJSON(data []byte) error {
+	type Alias WidgetStatus
+	return json.Unmarshal(data, (*Alias)(m))
+}
+
+// MarshalJSON delegates to encoding/json/v2 so that AdditionalProperties
+// (tagged `json:",embed"`) is flattened into the parent JSON object.
+func (m WidgetStatus) MarshalJSON() ([]byte, error) {
+	type Alias WidgetStatus
+	return json.Marshal((Alias)(m))
+}
+
+type WidgetStatusReason string
+
+const (
+	WidgetStatusReasonWorn    WidgetStatusReason = "worn"
+	WidgetStatusReasonDropped WidgetStatusReason = "dropped"
+)
+
+// Values returns a slice of strings that represents all the possible values of
+// the WidgetStatusReason enum.
+func (WidgetStatusReason) Values() []WidgetStatusReason {
+	return []WidgetStatusReason{
+		WidgetStatusReasonWorn,
+		WidgetStatusReasonDropped,
+	}
+}
+
+// String returns the WidgetStatusReason as a string.
+func (e WidgetStatusReason) String() string {
+	return string(e)
+}

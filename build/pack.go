@@ -74,9 +74,10 @@ type Pushed struct {
 }
 
 // packerPush is how the packer pushes the image of each platform from its
-// solve: with the runtime's kernel, to a temporary tag in each repository.
+// solve: with the kernel of the runtime, if any, to a temporary tag in each
+// repository.
 type packerPush struct {
-	runtime string                // pinned reference of the runtime
+	runtime string                // pinned reference of the runtime, empty without
 	repos   []string              // of BuildOpts.Push
 	tag     string                // prefix of the temporary tags
 	socket  string                // serving Builder.Credentials, empty without
@@ -85,14 +86,17 @@ type packerPush struct {
 	pushed  []Pushed              // so far
 }
 
-// startPush has the packer of a build with kernels from a runtime push to the
-// repositories of opts.Push, and serves it Builder.Credentials until stop.
+// startPush has the packer of a build, whose kernels are those of its runtime
+// or none, push to the repositories of opts.Push, and serves it
+// Builder.Credentials until stop.
 func (b Builder) startPush(opts *BuildOpts, kernels []*imagespec.Image, now time.Time) (stop func(), err error) {
 	push := &packerPush{
-		runtime: kernels[0].Location.Path,
 		tag:     "tmp-" + identity.NewID()[:12],
 		now:     now,
 		kernels: make(map[string]*time.Time, len(kernels)),
+	}
+	if len(kernels) > 0 {
+		push.runtime = kernels[0].Location.Path
 	}
 	for _, kernel := range kernels {
 		push.kernels[platforms.Format(kernel.Image.Platform)] = kernel.Metadata().Created
@@ -141,7 +145,11 @@ func (push *packerPush) tagOf(p ocispec.Platform) string {
 // image returns the config of the image of platform p with cfg, dated by its
 // newest part, of which rootfs is the date of the rootfs.
 func (push *packerPush) image(p ocispec.Platform, cfg ocispec.ImageConfig, rootfs *time.Time) ocispec.Image {
-	created := newest(push.now, push.kernels[platforms.Format(p)], rootfs)
+	dates := []*time.Time{rootfs}
+	if kernel, ok := push.kernels[platforms.Format(p)]; ok {
+		dates = append(dates, kernel)
+	}
+	created := newest(push.now, dates...)
 	return ocispec.Image{Created: &created, Platform: p, Config: cfg}
 }
 
@@ -205,7 +213,10 @@ func (b Builder) pushState(c gateway.Client, packer, packed llb.State, img ocisp
 		return llb.State{}, err
 	}
 	native := nativePlatform(c)
-	args := []string{"/pack", "push", "--runtime=" + opts.push.runtime, "--config=/config/config.json"}
+	args := []string{"/pack", "push", "--config=/config/config.json"}
+	if opts.push.runtime != "" {
+		args = append(args, "--runtime="+opts.push.runtime)
+	}
 	for _, host := range b.InsecureRegistries {
 		args = append(args, "--insecure-registry="+host)
 	}
