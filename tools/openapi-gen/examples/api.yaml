@@ -155,6 +155,35 @@ paths:
             text/event-stream:
               schema:
                 $ref: '#/components/schemas/Widget'
+  /widgets/{id}/logs:
+    get:
+      operationId: TailWidget
+      tags: [Widgets]
+      x-service-writes-stream: true
+      parameters:
+        - name: id
+          in: path
+          required: true
+          schema:
+            type: string
+        - name: last-event-id
+          in: header
+          required: false
+          schema:
+            type: string
+        - name: tail
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+      responses:
+        '200':
+          description: OK
+          content:
+            text/event-stream:
+              schema:
+                $ref: '#/components/schemas/Widget'
   /widgets/{id}/restart:
     post:
       operationId: RestartWidget
@@ -271,3 +300,28 @@ components:
     DeleteWidgetResponse:
       type: object
       properties: {}
+    WidgetState:
+      type: string
+      enum: [ready, broken]
+    WidgetStatus:
+      type: object
+      required: [state, reason, broken_at, note]
+      properties:
+        state:
+          allOf:
+            - $ref: '#/components/schemas/WidgetState'
+          nullable: true
+        reason:
+          type: string
+          enum: [worn, dropped]
+          nullable: true
+        broken_at:
+          type: string
+          format: date-time
+          nullable: true
+        note:
+          type: string
+        fixed_at:
+          type: string
+          format: date-time
+          nullable: true
