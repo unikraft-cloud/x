@@ -103,9 +103,9 @@ func (p *preprocessor) hoistValue(slot *openapi3.SchemaRef, name string) {
 	switch {
 	case isNameable(value):
 		// An inline object or enum: hoist it directly. The slot's own
-		// description (e.g. a property-specific blurb) would otherwise be
-		// lost once it becomes a bare $ref, so carry it over.
-		*slot = *refWithDescription(p.promote(name, value), value.Description)
+		// description (e.g. a property-specific blurb) and nullability would
+		// otherwise be lost once it becomes a bare $ref, so carry them over.
+		*slot = *refWithSiblings(p.promote(name, value), value.Description, value.Nullable)
 
 	case isInlineArrayItem(value):
 		// An array of inline objects/enums: hoist the item schema, leaving the
@@ -129,19 +129,20 @@ func (p *preprocessor) promote(name string, inline *openapi3.Schema) *openapi3.S
 	return &openapi3.SchemaRef{Ref: refPath(name)}
 }
 
-// refWithDescription attaches description to ref, if non-empty. OpenAPI 3.0
-// doesn't allow sibling keys next to $ref, so a non-empty description is
-// attached using the conventional allOf-wrapped form instead: {allOf:
-// [{$ref: ...}], description: ...}. getProperty (funcs.go) already treats
+// refWithSiblings attaches description and nullable to ref, if set. OpenAPI 3.0
+// doesn't allow sibling keys next to $ref, so they are attached using the
+// conventional allOf-wrapped form instead: {allOf: [{$ref: ...}],
+// description: ..., nullable: ...}. getProperty (funcs.go) already treats
 // this shape the same as a bare $ref for type resolution, so callers
 // (templates) don't need to special-case it.
-func refWithDescription(ref *openapi3.SchemaRef, description string) *openapi3.SchemaRef {
-	if description == "" || ref.Ref == "" {
+func refWithSiblings(ref *openapi3.SchemaRef, description string, nullable bool) *openapi3.SchemaRef {
+	if (description == "" && !nullable) || ref.Ref == "" {
 		return ref
 	}
 	return &openapi3.SchemaRef{Value: &openapi3.Schema{
 		AllOf:       []*openapi3.SchemaRef{{Ref: ref.Ref}},
 		Description: description,
+		Nullable:    nullable,
 	}}
 }
 

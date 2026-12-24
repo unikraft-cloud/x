@@ -248,6 +248,10 @@ case. An optional header is a pointer, and a missing required header gets
 400. `Accept`, `Content-Type` and `Authorization` are not passed, as OpenAPI
 ignores them as parameters.
 
+A model field is a pointer when it is optional or `nullable`, except for
+arrays and objects. An optional field has `omitzero`, so nil leaves it out.
+A required `nullable` field has no `omitzero`, so nil sends `null`.
+
 A `text/event-stream` operation writes each item as one `data:` line followed
 by a blank line, so every item is one event.
 
