@@ -46,7 +46,7 @@ runs:
     - name: Mint a token of the GitHub App
       id: app-token
       if: ${{ inputs.gh_client_id != '' && inputs.gh_private_key != '' }}
-      uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+      uses: actions/create-github-app-token@acaece7d8da19e4b5d04e168913c70a76932682e # v3.5.0
       with:
         client-id: ${{ inputs.gh_client_id }}
         private-key: ${{ inputs.gh_private_key }}
