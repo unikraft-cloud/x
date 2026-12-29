@@ -38,6 +38,7 @@ use (
 	./text
 	./tui
 	./version
+	./volimport
 )
 
 // Common tools.
