@@ -30,6 +30,10 @@ type Image struct {
 	// linux image, which Load converts to a kernel-less kraftcloud image.
 	Runtime RuntimeKind
 
+	// Compression is how Save compresses the new tar layers of the parts. Save copies a part that has a source without change.
+	// Load sets CompressionZstd if one or more of the tar layers of the parts are zstd, and CompressionNone if not.
+	Compression Compression
+
 	// Image configs
 	Image            *ocispec.Image
 	Annotations      map[string]string
