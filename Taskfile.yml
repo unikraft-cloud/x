@@ -123,6 +123,7 @@ tasks:
       - ./fingerprint
       - ./guesstermwidth
       - ./image-spec
+      - ./integration/tuikit
       - ./io
       - ./joinerrgroup
       - ./kingkong
