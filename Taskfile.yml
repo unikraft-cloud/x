@@ -96,9 +96,11 @@ tasks:
       - ./ptr
       - ./ringbuffer
       - ./sanitize
+      - ./series
       - ./shell
       - ./signal
       - ./stdio
+      - ./termchart
       - ./text
       - ./tui
       - ./version
@@ -130,9 +132,11 @@ tasks:
       - ./log
       - ./mergefs
       - ./ptr
+      - ./series
       - ./shell
       - ./signal
       - ./stdio
+      - ./termchart
       - ./tui
       - ./version
     cmds:

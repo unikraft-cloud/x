@@ -30,11 +30,13 @@ use (
 	./ringbuffer
 	./router
 	./sanitize
+	./series
 	./shell
 	./signal
 	./startstopper
 	./stdio
 	./telemetry
+	./termchart
 	./text
 	./tui
 	./version
