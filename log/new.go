@@ -20,9 +20,11 @@ import (
 // Config describes the sinks a Logger writes to. Each sink filters
 // independently, so a verbose sink may be paired with a quiet one.
 type Config struct {
-	// Sink receives the encoded log output. Defaults to os.Stderr.
+	// Sink receives the encoded log output. Defaults to os.Stderr. When that
+	// stderr is connected to journald, events go over the native journal
+	// protocol instead, as JSON with their fields as journal fields.
 	Sink io.Writer
-	// Type selects the encoding written to Sink.
+	// Type selects the encoding written to Sink. It is ignored for journald.
 	Type Type
 	// Level is the minimum level written to Sink.
 	Level Level
@@ -52,14 +54,16 @@ func New(ctx context.Context, cfg Config) (*Logger, error) {
 		sink = os.Stderr
 	}
 
-	var console io.Writer
-	switch cfg.Type {
-	case JSONType:
-		console = sink
-	case TextType:
-		fallthrough
-	default:
-		console = zerolog.ConsoleWriter{Out: sink}
+	console, ok := newJournalWriter(sink)
+	if !ok {
+		switch cfg.Type {
+		case JSONType:
+			console = sink
+		case TextType:
+			fallthrough
+		default:
+			console = zerolog.ConsoleWriter{Out: sink}
+		}
 	}
 
 	writer, level := console, cfg.Level
