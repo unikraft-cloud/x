@@ -14,7 +14,9 @@ import (
 	"syscall"
 
 	"github.com/alecthomas/kong"
+	"github.com/charmbracelet/colorprofile"
 
+	"unikraft.com/x/kingkong"
 	"unikraft.com/x/version"
 )
 
@@ -96,6 +98,8 @@ func main() {
 	kctx := kong.Parse(
 		cli,
 		kong.Name("license-check"),
+		kong.Help(kingkong.HelpPrinter(version.Version)),
+		kong.Writers(colorprofile.NewWriter(os.Stdout, os.Environ()), colorprofile.NewWriter(os.Stderr, os.Environ())),
 		kong.Description("Verify that source files contain a required license fragment."),
 		kong.BindTo(ctx, (*context.Context)(nil)),
 		kong.UsageOnError(),

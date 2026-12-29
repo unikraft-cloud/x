@@ -84,7 +84,7 @@ func TestPlatformAcquireIntegration(t *testing.T) {
 	require.NoError(t, d.Release())
 
 	// Nor does one that is still shutting down when Acquire finds it.
-	_, err = pc.StopInstances(ctx, []platform.StopInstancesRequestItem{{Name: &name, DrainTimeoutMs: new(uint64(10_000))}})
+	_, err = pc.StopInstances(ctx, []platform.StopInstancesRequestItem{{Name: &name, DrainTimeoutMs: new(int64(10_000))}})
 	require.NoError(t, err)
 	d, err = p.Acquire(ctx, key)
 	require.NoError(t, err)

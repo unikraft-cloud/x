@@ -783,9 +783,8 @@ COPY --from=base /arch.txt /arch.txt
 }
 
 // TestRootfsOCIRegularImageIntegration reads a regular OCI image (plain layers,
-// no unikraft components) from a registry and verifies that BuildKit flattens
-// the layers and that the result is re-packaged into the requested rootfs
-// format.
+// no unikraft components) from a registry and verifies that image-spec converts
+// the layers to the requested rootfs format.
 func TestRootfsOCIRegularImageIntegration(t *testing.T) {
 	ctx := buildIntegrationContext(t)
 	ref := mirrorHelloWorld(t, ctx)
@@ -812,24 +811,6 @@ func TestRootfsOCIRegularImageIntegration(t *testing.T) {
 			}
 		})
 	}
-}
-
-// TestRootfsOCIRegularImageNoCacheIntegration guards the options that carry
-// --no-cache into a raw LLB solve, which does not see the frontend attribute the
-// Dockerfile path uses.
-func TestRootfsOCIRegularImageNoCacheIntegration(t *testing.T) {
-	ctx := buildIntegrationContext(t)
-	imgs := runIntegrationRootfs(t, ctx, build.BuildOpts{
-		Rootfs: build.FSOpts{
-			Path:   mirrorHelloWorld(t, ctx),
-			Type:   kraftfile.SourceTypeOCI,
-			Format: kraftfile.FsTypeCpio,
-		},
-		Platform: []ocispec.Platform{{OS: "fc", Architecture: "x86_64"}},
-		NoCache:  true,
-	})
-	require.Len(t, imgs, 1)
-	require.Contains(t, integration.ReadCpioInitrd(t, imgs[0]), "hello")
 }
 
 // TestRootfsOCIRegularImagePerArchIntegration covers two platforms that resolve

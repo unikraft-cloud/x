@@ -12,6 +12,7 @@ import (
 	"errors"
 	"io"
 	"os/exec"
+	"sync"
 
 	"github.com/creack/pty"
 )
@@ -32,13 +33,16 @@ func runLocal(ctx context.Context, cmd Command) (int, error) {
 		switch {
 		case err == nil:
 			defer ptmx.Close()
+			// Setsize reads the fd of ptmx, which Close must not free under it.
+			var resizes sync.WaitGroup
+			defer resizes.Wait()
 			ctx, stop := context.WithCancel(ctx)
 			defer stop()
 
 			if cmd.Streams.Stdin != nil {
 				go func() { _, _ = io.Copy(ptmx, cmd.Streams.Stdin) }()
 			}
-			go func() {
+			resizes.Go(func() {
 				for {
 					select {
 					case size := <-cmd.Terminal.Resize:
@@ -47,7 +51,7 @@ func runLocal(ctx context.Context, cmd Command) (int, error) {
 						return
 					}
 				}
-			}()
+			})
 			// The read ends with EIO once the command has hung up.
 			_, _ = io.Copy(cmd.Streams.Stdout, ptmx)
 			return ExitStatus(proc.Wait())

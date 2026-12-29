@@ -94,6 +94,7 @@ func (tf templateFuncs) Funcs() template.FuncMap {
 	funcs["requestBodyRequired"] = requestBodyRequired
 	funcs["responseJSONSchema"] = tf.responseJSONSchema
 	funcs["responseRawContentType"] = responseRawContentType
+	funcs["successResponseRef"] = successResponseRef
 
 	// Misc
 	funcs["enumValue"] = tf.enumValue

@@ -241,9 +241,9 @@ func packerDir(t *testing.T) string {
 	return dir
 }
 
-// TestPackOncePerSource builds a regular image for two platforms on the
-// buildkitd at BUILDKIT_HOST, on the caller and in the solve, and expects
-// both to share one pack.
+// TestPackOncePerSource builds a regular image for two platforms, with the
+// buildkitd at BUILDKIT_HOST packing on the caller and in the solve, and
+// expects both to share one copy of the converted initrd.
 func TestPackOncePerSource(t *testing.T) {
 	addr := os.Getenv("BUILDKIT_HOST")
 	if addr == "" {
@@ -320,38 +320,43 @@ func TestPushInSolve(t *testing.T) {
 		// No credentials, though the packer asks for them through the socket.
 		Credentials: func(string) (string, string, error) { return "", "", nil },
 	}
-	dest := &imagespec.Location{Scheme: schemes.OCI, Path: reg + "/app:v1"}
-	built, err := b.Build(t.Context(), BuildOpts{
-		Runtime:  runtime.String(),
-		Rootfs:   FSOpts{Path: filepath.Join(dir, "Dockerfile"), Type: kraftfile.SourceTypeDockerfile, Format: kraftfile.FsTypeErofs},
-		Platform: []ocispec.Platform{fc},
-		Cmd:      []string{"/hello"},
-		Push:     []*imagespec.Location{dest},
-	})
-	require.NoError(t, err)
-	require.Empty(t, built.Images, "the initrd stays on the builder")
-	require.Len(t, built.Pushed, 1)
-	assert.Equal(t, fc, built.Pushed[0].Platform)
+	for repo, rt := range map[string]string{"with-a-runtime": runtime.String(), "without-a-runtime": ""} {
+		t.Run(repo, func(t *testing.T) {
+			dest := &imagespec.Location{Scheme: schemes.OCI, Path: reg + "/" + repo + ":v1"}
+			built, err := b.Build(t.Context(), BuildOpts{
+				Runtime:  rt,
+				Rootfs:   FSOpts{Path: filepath.Join(dir, "Dockerfile"), Type: kraftfile.SourceTypeDockerfile, Format: kraftfile.FsTypeErofs},
+				Platform: []ocispec.Platform{fc},
+				Cmd:      []string{"/hello"},
+				Push:     []*imagespec.Location{dest},
+			})
+			require.NoError(t, err)
+			require.Empty(t, built.Images, "the initrd stays on the builder")
+			require.Len(t, built.Pushed, 1)
+			assert.Equal(t, fc, built.Pushed[0].Platform)
 
-	_, err = b.Save(t.Context(), dest, built)
-	require.NoError(t, err)
+			_, err = b.Save(t.Context(), dest, built)
+			require.NoError(t, err)
 
-	loaded, err := access.LoadAll(t.Context(), imagespec.Resolved{Location: *dest}, platforms.All)
-	require.NoError(t, err)
-	closeImages(t, loaded)
-	require.Len(t, loaded, 1)
-	assert.Equal(t, []string{"/hello"}, loaded[0].Image.Config.Cmd)
+			loaded, err := access.LoadAll(t.Context(), imagespec.Resolved{Location: *dest}, platforms.All)
+			require.NoError(t, err)
+			closeImages(t, loaded)
+			require.Len(t, loaded, 1)
+			assert.Equal(t, []string{"/hello"}, loaded[0].Image.Config.Cmd)
+			assert.Equal(t, rt != "", loaded[0].Kernel != nil, "the image has the kernel of its runtime only")
 
-	rc, _, err := loaded[0].Initrd.Open(t.Context())
-	require.NoError(t, err)
-	defer rc.Close()
-	initrd, err := io.ReadAll(rc)
-	require.NoError(t, err)
-	fsys, err := goerofs.Open(bytes.NewReader(initrd))
-	require.NoError(t, err)
-	hello, err := fs.ReadFile(fsys, "hello")
-	require.NoError(t, err)
-	assert.Equal(t, "hello\n", string(hello))
+			rc, _, err := loaded[0].Initrd.Open(t.Context())
+			require.NoError(t, err)
+			defer rc.Close()
+			initrd, err := io.ReadAll(rc)
+			require.NoError(t, err)
+			fsys, err := goerofs.Open(bytes.NewReader(initrd))
+			require.NoError(t, err)
+			hello, err := fs.ReadFile(fsys, "hello")
+			require.NoError(t, err)
+			assert.Equal(t, "hello\n", string(hello))
+		})
+	}
 }
 
 // TestPushFailsInSolve builds for two platforms as TestPushInSolve does, with
@@ -418,6 +423,27 @@ func TestPushFailsInSolve(t *testing.T) {
 	var list struct{ Tags []string }
 	require.NoError(t, json.NewDecoder(resp.Body).Decode(&list))
 	assert.Empty(t, list.Tags, "the temporary tag of the first platform is gone")
+}
+
+func TestPushedImageIsDatedByItsNewestPart(t *testing.T) {
+	now := time.Date(2022, 1, 1, 0, 0, 0, 0, time.UTC)
+	older := time.Date(2020, 1, 1, 0, 0, 0, 0, time.UTC)
+	newer := time.Date(2021, 1, 1, 0, 0, 0, 0, time.UTC)
+	fc := ocispec.Platform{OS: "fc", Architecture: "x86_64"}
+
+	for name, tc := range map[string]struct {
+		kernels map[string]*time.Time
+		want    time.Time
+	}{
+		"a newer kernel":          {kernels: map[string]*time.Time{"fc/x86_64": &newer}, want: newer},
+		"a kernel without a date": {kernels: map[string]*time.Time{"fc/x86_64": nil}, want: now},
+		"no kernel":               {want: older},
+	} {
+		t.Run(name, func(t *testing.T) {
+			push := &packerPush{now: now, kernels: tc.kernels}
+			assert.Equal(t, tc.want, *push.image(fc, ocispec.ImageConfig{}, &older).Created)
+		})
+	}
 }
 
 func TestPackArgs(t *testing.T) {

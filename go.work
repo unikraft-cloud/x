@@ -1,4 +1,4 @@
-go 1.27.4
+go 1.27.5
 
 use .
 
@@ -36,6 +36,7 @@ use (
 	./stdio
 	./telemetry
 	./text
+	./tui
 	./version
 )
 
@@ -43,6 +44,7 @@ use (
 // This list is alphabetical and should not be reordered.
 use (
 	./tools/csv-enum-gen
+	./tools/deps
 	./tools/imgtool
 	./tools/kraftfile-schema
 	./tools/license-check

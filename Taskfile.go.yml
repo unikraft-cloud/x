@@ -222,6 +222,28 @@ tasks:
     cmd: >-
       {{.go_bin}} mod tidy
 
+  deps?:
+    desc: "Check the pins on modules of the workspace, as importers see them"
+    vars:
+      dir:
+        sh: mktemp -d --tmpdir deps-XXXX
+    cmds:
+    - defer: rm -rf {{.dir}}
+    - "{{.go_bin}} run unikraft.com/x/tools/deps@prod-staging check"
+    - "{{.go_bin}} run unikraft.com/x/tools/deps@prod-staging isolate --out='{{.dir}}'"
+    - >-
+      GOWORK=off GOFLAGS=-mod=mod {{.go_bin}} build
+      -modfile='{{.dir}}/go.mod'
+      -tags='{{.go_tags}}'
+      -o /dev/null
+      ./...
+
+  deps:
+    desc: "Bump the pins on modules of the workspace to the last commit to each"
+    cmd: >-
+      {{.go_bin}} run unikraft.com/x/tools/deps@prod-staging bump
+      {{with .ref}}--ref='{{.}}'{{end}}
+
   # XXX(robertgzr): figure out a solution for workspaces
   # https://github.com/golangci/golangci-lint/issues/2654#issuecomment-1606439587
   lint:
@@ -279,9 +301,10 @@ tasks:
       {{.paths}}
 
   static-check:
-    desc: "Run static checks: tidy?, fmt, lint"
+    desc: "Run static checks: tidy?, deps?, fmt, lint"
     cmds:
     - task: tidy?
+    - task: deps?
     - task: fmt
     - task: lint
     - task: license

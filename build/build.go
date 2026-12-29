@@ -52,7 +52,7 @@ type BuildOpts struct {
 
 	// Push are the registry images that the packer pushes the image of each
 	// platform to from its solve, under a temporary tag, when Builder.Packer
-	// is set and the build has a runtime, no roms and a rootfs from a solve.
+	// is set and the build has no kernel file, no roms and a rootfs from a solve.
 	// Build then returns what the packer pushed, which Save puts under one
 	// index at each of Push. Otherwise it returns images, which Save pushes whole.
 	Push []*imagespec.Location
@@ -219,7 +219,9 @@ func (b Builder) Build(ctx context.Context, opts BuildOpts) (_ Built, rerr error
 		return Built{}, fmt.Errorf("no platform targets specified")
 	}
 
-	if (b.Packer != "" || b.PackerDir != "") && len(opts.Push) > 0 && opts.Kernel == "" && opts.Runtime != "" && len(opts.Roms) == 0 {
+	// The packer refuses a platform without an OS or an architecture.
+	named := !slices.ContainsFunc(opts.Platform, func(p ocispec.Platform) bool { return p.OS == "" || p.Architecture == "" })
+	if (b.Packer != "" || b.PackerDir != "") && len(opts.Push) > 0 && opts.Kernel == "" && len(opts.Roms) == 0 && named {
 		stop, err := b.startPush(&opts, kernels, now)
 		if err != nil {
 			return Built{}, err

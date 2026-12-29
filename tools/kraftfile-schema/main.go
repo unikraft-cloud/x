@@ -11,6 +11,7 @@ import (
 	"os"
 
 	"github.com/alecthomas/kong"
+	"github.com/charmbracelet/colorprofile"
 	"unikraft.com/x/kingkong"
 	"unikraft.com/x/kraftfile"
 )
@@ -44,6 +45,7 @@ func main() {
 	kctx := kong.Parse(&cli,
 		kong.Name("kraftfile-schema"),
 		kong.Help(kingkong.HelpPrinter("")),
+		kong.Writers(colorprofile.NewWriter(os.Stdout, os.Environ()), colorprofile.NewWriter(os.Stderr, os.Environ())),
 		kong.Description("Generate a JSON Schema for the Kraftfile spec."),
 		kong.UsageOnError(),
 	)

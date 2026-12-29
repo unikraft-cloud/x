@@ -5,6 +5,8 @@
 
 package filters
 
+import "slices"
+
 // Keys extracts all field paths referenced by a filter.
 // This is useful for determining which fields need to be resolved
 // before the filter can be evaluated.
@@ -136,4 +138,40 @@ func restrictCollect(filter Filter, key string, candidates []string) map[string]
 		}
 		return result
 	}
+}
+
+// Required returns the values that each match of the filter must have as an
+// entry of the field key, from selectors such as "key.*==value".
+func Required(filter Filter, key string) []string {
+	switch f := filter.(type) {
+	case All:
+		var values []string
+		for _, sub := range f {
+			for _, v := range Required(sub, key) {
+				if !slices.Contains(values, v) {
+					values = append(values, v)
+				}
+			}
+		}
+		return values
+	case Any:
+		if len(f) == 0 {
+			return nil
+		}
+		values := Required(f[0], key)
+		for _, sub := range f[1:] {
+			other := Required(sub, key)
+			values = slices.DeleteFunc(values, func(v string) bool {
+				return !slices.Contains(other, v)
+			})
+		}
+		return values
+	case wildcard:
+		sel, ok := f.filter.(selector)
+		if ok && slices.Equal(f.fieldpath, []string{key}) &&
+			len(sel.fieldpath) == 0 && sel.operator == operatorEqual {
+			return []string{sel.value}
+		}
+	}
+	return nil
 }

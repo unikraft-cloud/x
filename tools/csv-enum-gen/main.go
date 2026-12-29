@@ -52,6 +52,9 @@ import (
 	"text/template"
 
 	"github.com/alecthomas/kong"
+	"github.com/charmbracelet/colorprofile"
+
+	"unikraft.com/x/kingkong"
 )
 
 //go:embed enum.go.tmpl
@@ -360,6 +363,8 @@ func main() {
 	var cli CLI
 	kctx := kong.Parse(&cli,
 		kong.Name("csv-enum-gen"),
+		kong.Help(kingkong.HelpPrinter("")),
+		kong.Writers(colorprofile.NewWriter(os.Stdout, os.Environ()), colorprofile.NewWriter(os.Stderr, os.Environ())),
 		kong.Description("Render a CSV through an embedded template."),
 		kong.UsageOnError(),
 	)

@@ -7,8 +7,10 @@ package main
 
 import (
 	"fmt"
+	"os"
 
 	"github.com/alecthomas/kong"
+	"github.com/charmbracelet/colorprofile"
 	"unikraft.com/x/kingkong"
 
 	"unikraft.com/x/tools/openapi-gen/generator"
@@ -32,6 +34,7 @@ func main() {
 		kong.Name("openapi-gen"),
 		kong.Description("Generate code from templates and an OpenAPI spec"),
 		kong.Help(kingkong.HelpPrinter("")),
+		kong.Writers(colorprofile.NewWriter(os.Stdout, os.Environ()), colorprofile.NewWriter(os.Stderr, os.Environ())),
 	)
 
 	err := generator.Run(generator.Options{

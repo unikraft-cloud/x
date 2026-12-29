@@ -900,6 +900,35 @@ func manyXattrs(prefix string, n int) map[string]string {
 	return xs
 }
 
+func TestMergeLimitKeptHoles(t *testing.T) {
+	t.Parallel()
+
+	// Each lower layer has a hidden sparse file of 1 MiB, all a hole. The holes count as read over all the layers,
+	// and the data of a hidden file that is not sparse counts one time.
+	sparse := sparseTar(t, "big", 1<<20)
+	hole := func() (io.ReadCloser, error) { return io.NopCloser(bytes.NewReader(sparse)), nil }
+	top, _ := tarLayers(t, [][]ent{{reg("big", "x")}})
+	full, _ := tarLayers(t, [][]ent{{reg("big", strings.Repeat("y", 1<<20))}, {reg("big", "x")}})
+	for _, tc := range []struct {
+		name   string
+		layers []Layer
+		err    error
+	}{
+		{"holes", []Layer{hole, hole, hole, hole, top[0]}, ErrLayersTooLarge},
+		{"data", full, nil},
+	} {
+		for _, mode := range []Option{InMemory(), WithSpoolDir(t.TempDir())} {
+			f, err := Merge(t.Context(), tc.layers, WithMaxReadSize(2<<20), mode)
+			if tc.err != nil {
+				require.ErrorIs(t, err, tc.err, tc.name)
+				continue
+			}
+			require.NoError(t, err, tc.name)
+			require.NoError(t, f.Close())
+		}
+	}
+}
+
 func TestXattrTooLarge(t *testing.T) {
 	t.Parallel()
 
@@ -1064,12 +1093,12 @@ func TestMergeLimitLinkTargets(t *testing.T) {
 func TestMergeLimitXattrs(t *testing.T) {
 	t.Parallel()
 
-	// The xattrs count for WithMaxMetaSize, and not for WithMaxSize: 6 bytes of xattr name, 100 bytes of value and 1 of file name.
+	// The xattrs count for WithMaxMetaSize, and not for WithMaxSize: 6 bytes of xattr name, 100 bytes of value, 384 for the map, 192 for the xattr and 1 of file name.
 	layers, _ := tarLayers(t, [][]ent{{withXattrs(reg("f", ""), map[string]string{"user.a": strings.Repeat("v", 100)})}})
-	f, err := Merge(t.Context(), layers, WithMaxMetaSize(107), WithMaxSize(1), InMemory())
+	f, err := Merge(t.Context(), layers, WithMaxMetaSize(683), WithMaxSize(1), InMemory())
 	require.NoError(t, err)
 	require.NoError(t, f.Close())
-	_, err = Merge(t.Context(), layers, WithMaxMetaSize(106), InMemory())
+	_, err = Merge(t.Context(), layers, WithMaxMetaSize(682), InMemory())
 	require.ErrorIs(t, err, ErrMetaTooLarge)
 }
 

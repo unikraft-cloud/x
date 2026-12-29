@@ -39,6 +39,9 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          # deps? checks that the commits of pseudo-versions are in the history.
+          fetch-depth: 0
 
       - name: Setup go
         uses: unikraft-cloud/x/.github/actions/setup-go@prod-staging

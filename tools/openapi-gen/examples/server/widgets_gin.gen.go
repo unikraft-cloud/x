@@ -30,13 +30,15 @@ var (
 
 // Widgets provides the API handlers.
 type Widgets interface {
-	CreateWidget(g *gin.Context, req *CreateWidgetRequest) (*CreateWidgetResponse, int, error)
+	CreateWidget(g *gin.Context, idempotencyKey *string, req *CreateWidgetRequest) (*CreateWidgetResponse, int, error)
 	DeleteWidget(g *gin.Context, id string) (*DeleteWidgetResponse, int, error)
 	GetWidget(g *gin.Context, id string) (*GetWidgetResponse, int, error)
 	GetWidgetIcon(g *gin.Context, id string) (io.Reader, int, error)
 	ListWidgets(g *gin.Context, limit *int) (*ListWidgetsResponse, int, error)
-	PatchWidget(g *gin.Context, id string, req *PatchWidgetRequest) (*GetWidgetResponse, int, error)
-	WatchWidget(g *gin.Context, cancel context.CancelFunc, id string) <-chan *Widget
+	PatchWidget(g *gin.Context, id string, ifMatch *string, req *PatchWidgetRequest) (*GetWidgetResponse, int, error)
+	RestartWidget(g *gin.Context, id string, xTenant string) (*GetWidgetResponse, int, error)
+	TailWidget(g *gin.Context, id string, lastEventId *string, tail *int32) error
+	WatchWidget(g *gin.Context, cancel context.CancelFunc, id string, lastEventId *string) <-chan *Widget
 }
 
 type WidgetsHandler struct {
@@ -58,10 +60,28 @@ func RegisterWidgets(engine gin.IRouter, service Widgets, resp func(*gin.Context
 	group.Handle("GET", "/widgets/:id/icon.png", handler.getWidgetIcon)
 	group.Handle("GET", "/widgets", handler.listWidgets)
 	group.Handle("PATCH", "/widgets/:id", handler.patchWidget)
+	group.Handle("POST", "/widgets/:id/restart", handler.restartWidget)
+	group.Handle("GET", "/widgets/:id/logs", handler.tailWidget)
 	group.Handle("GET", "/widgets/:id/events", handler.watchWidget)
 }
 
 func (handler *WidgetsHandler) createWidget(g *gin.Context) {
+
+	var headers struct {
+		IdempotencyKey *string `header:"idempotency-key"`
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
 	bodyBytes, err := g.GetRawData()
 	if err != nil {
 		log.G(g.Request.Context()).
@@ -95,7 +115,7 @@ func (handler *WidgetsHandler) createWidget(g *gin.Context) {
 
 	// Restore the body for further use.
 	g.Request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-	resp, code, err := handler.service.CreateWidget(g, &req)
+	resp, code, err := handler.service.CreateWidget(g, headers.IdempotencyKey, &req)
 	if err != nil {
 		if handler.resp != nil {
 			handler.resp(g, code, err)
@@ -256,6 +276,22 @@ func (handler *WidgetsHandler) patchWidget(g *gin.Context) {
 		}
 		return
 	}
+
+	var headers struct {
+		IfMatch *string `header:"if-match"`
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
 	bodyBytes, err := g.GetRawData()
 	if err != nil {
 		log.G(g.Request.Context()).
@@ -289,7 +325,7 @@ func (handler *WidgetsHandler) patchWidget(g *gin.Context) {
 
 	// Restore the body for further use.
 	g.Request.Body = io.NopCloser(bytes.NewReader(bodyBytes))
-	resp, code, err := handler.service.PatchWidget(g, params.Id, &req)
+	resp, code, err := handler.service.PatchWidget(g, params.Id, headers.IfMatch, &req)
 	if err != nil {
 		if handler.resp != nil {
 			handler.resp(g, code, err)
@@ -303,6 +339,115 @@ func (handler *WidgetsHandler) patchWidget(g *gin.Context) {
 	}
 }
 
+func (handler *WidgetsHandler) restartWidget(g *gin.Context) {
+
+	var params struct {
+		Id string `uri:"id"`
+	}
+	if err := g.ShouldBindUri(&params); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request body")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+
+	var headers struct {
+		XTenant string `header:"x-tenant" binding:"required"`
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	resp, code, err := handler.service.RestartWidget(g, params.Id, headers.XTenant)
+	if err != nil {
+		if handler.resp != nil {
+			handler.resp(g, code, err)
+		} else {
+			g.JSON(code, gin.H{"message": err.Error()})
+		}
+	} else if handler.resp != nil {
+		handler.resp(g, code, resp)
+	} else {
+		g.JSON(code, resp)
+	}
+}
+
+func (handler *WidgetsHandler) tailWidget(g *gin.Context) {
+
+	var params struct {
+		Id string `uri:"id"`
+	}
+	if err := g.ShouldBindUri(&params); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request body")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+
+	var headers struct {
+		LastEventId *string `header:"last-event-id"`
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	// Bind query parameters
+	var query struct {
+		Tail *int32 `form:"tail"`
+	}
+	if err := g.ShouldBindQuery(&query); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind query parameters")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+	// The service writes the stream of Server-Sent Events itself.  It returns
+	// an error only before it writes anything.
+	if err := handler.service.TailWidget(g, params.Id, headers.LastEventId,
+		query.Tail); err != nil {
+		code := http.StatusInternalServerError
+		if handler.resp != nil {
+			handler.resp(g, code, err)
+		} else {
+			g.JSON(code, gin.H{"message": err.Error()})
+		}
+	}
+}
+
 func (handler *WidgetsHandler) watchWidget(g *gin.Context) {
 
 	var params struct {
@@ -313,6 +458,22 @@ func (handler *WidgetsHandler) watchWidget(g *gin.Context) {
 			Warn().
 			Err(err).
 			Msg("failed to bind request body")
+		if handler.resp != nil {
+			handler.resp(g, http.StatusBadRequest, err)
+		} else {
+			g.JSON(http.StatusBadRequest, gin.H{"message": err.Error()})
+		}
+		return
+	}
+
+	var headers struct {
+		LastEventId *string `header:"last-event-id"`
+	}
+	if err := g.ShouldBindHeader(&headers); err != nil {
+		log.G(g.Request.Context()).
+			Warn().
+			Err(err).
+			Msg("failed to bind request headers")
 		if handler.resp != nil {
 			handler.resp(g, http.StatusBadRequest, err)
 		} else {
@@ -342,7 +503,7 @@ func (handler *WidgetsHandler) watchWidget(g *gin.Context) {
 	g.Request = g.Request.WithContext(streamCtx)
 
 	// Call the service method to get the stream channels
-	dataCh := handler.service.WatchWidget(g, cancel, params.Id)
+	dataCh := handler.service.WatchWidget(g, cancel, params.Id, headers.LastEventId)
 
 	// Flush headers after calling the service.
 	g.Writer.Flush()
@@ -391,7 +552,7 @@ func (handler *WidgetsHandler) watchWidget(g *gin.Context) {
 			}
 
 			// Send the event
-			if _, err := fmt.Fprintf(g.Writer, "data: %s\n", jsonData); err != nil {
+			if _, err := fmt.Fprintf(g.Writer, "data: %s\n\n", jsonData); err != nil {
 				log.G(g.Request.Context()).
 					Warn().
 					Err(err).

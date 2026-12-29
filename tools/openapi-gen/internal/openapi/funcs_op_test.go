@@ -100,3 +100,36 @@ func TestResponseRawContentType(t *testing.T) {
 	}
 	assert.Empty(t, responseRawContentType(nil))
 }
+
+func TestSuccessResponseRef(t *testing.T) {
+	t.Parallel()
+
+	ok := &openapi3.ResponseRef{Value: &openapi3.Response{}}
+	created := &openapi3.ResponseRef{Value: &openapi3.Response{}}
+	accepted := &openapi3.ResponseRef{Value: &openapi3.Response{}}
+	fallback := &openapi3.ResponseRef{Value: &openapi3.Response{}}
+	problem := &openapi3.ResponseRef{Value: &openapi3.Response{}}
+	cases := []struct {
+		name      string
+		responses map[string]*openapi3.ResponseRef
+		want      *openapi3.ResponseRef
+	}{
+		{"200 before default", map[string]*openapi3.ResponseRef{"200": ok, "default": fallback}, ok},
+		{"201 before default", map[string]*openapi3.ResponseRef{"201": created, "default": fallback}, created},
+		{"202 only", map[string]*openapi3.ResponseRef{"202": accepted, "4XX": problem}, accepted},
+		{"lowest 2xx", map[string]*openapi3.ResponseRef{"202": accepted, "201": created}, created},
+		{"default only", map[string]*openapi3.ResponseRef{"default": fallback}, fallback},
+		{"errors only", map[string]*openapi3.ResponseRef{"4XX": problem}, nil},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			op := &openapi3.Operation{Responses: &openapi3.Responses{}}
+			for code, ref := range tc.responses {
+				op.Responses.Set(code, ref)
+			}
+			assert.Same(t, tc.want, successResponseRef(op))
+		})
+	}
+	assert.Nil(t, successResponseRef(nil))
+}

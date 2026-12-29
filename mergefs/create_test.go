@@ -159,6 +159,31 @@ func TestCPIO(t *testing.T) {
 	sameTree(t, mergedImage(t), got, false)
 }
 
+func TestCreateMaxOutputSize(t *testing.T) {
+	t.Parallel()
+
+	// Each one-byte file takes a whole block of the EROFS image and a header of the CPIO archive.
+	var files []ent
+	for i := range 1000 {
+		files = append(files, reg(fmt.Sprintf("f%d", i), "x"))
+	}
+	layers, _ := tarLayers(t, [][]ent{files})
+	erofsImage := func(limit int64) error {
+		f, err := os.Create(filepath.Join(t.TempDir(), "img"))
+		require.NoError(t, err)
+		defer func() { require.NoError(t, f.Close()) }()
+		return EROFS(context.Background(), f, layers, InMemory(), WithMaxSize(1000), WithMaxOutputSize(limit))
+	}
+	cpioArchive := func(limit int64) error {
+		return CPIO(context.Background(), &bytes.Buffer{}, layers, InMemory(), WithMaxSize(1000), WithMaxOutputSize(limit))
+	}
+
+	require.ErrorIs(t, erofsImage(64<<10), ErrTooLarge)
+	require.NoError(t, erofsImage(64<<20))
+	require.ErrorIs(t, cpioArchive(64<<10), ErrTooLarge)
+	require.NoError(t, cpioArchive(64<<20))
+}
+
 func TestCreateCanceled(t *testing.T) {
 	t.Parallel()
 

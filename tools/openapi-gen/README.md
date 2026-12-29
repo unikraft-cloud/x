@@ -237,6 +237,30 @@ These return sorted slices for deterministic output:
 | `jsonContentType`     | `content → string`            | The JSON media type of a body: `application/json`, else the first `+json` type (e.g. `application/merge-patch+json`), else `""` |
 | `jsonMedia`           | `content → *MediaType`        | The media of `jsonContentType`, or nil    |
 | `responseRawContentType` | `operation → string`       | The media type of an operation's success response (lowest 2xx, else `default`) when it is a single type that is neither JSON nor `text/event-stream`, e.g. `image/png`, else `""`. The `go-server` template has the service return such a body as an `io.Reader`, writes it as is without calling the `resp` hook, and closes it if it is an `io.Closer`. The `go-client` template returns the body unread as an `io.ReadCloser` for the caller to close |
+| `successResponseRef`  | `operation → *ResponseRef`    | The success response of an operation: the lowest 2xx, else `default`, else nil. The `go-server` template types the service result from it, so an operation that answers only `201` or `202` gets its body type and not `any` |
+
+### `go-server` handler signatures
+
+A service method takes its arguments in this order: the path parameters, the
+header parameters, the request body, then the query parameters. The template
+binds header parameters with `ShouldBindHeader`, so the name match ignores
+case. An optional header is a pointer, and a missing required header gets
+400. `Accept`, `Content-Type` and `Authorization` are not passed, as OpenAPI
+ignores them as parameters.
+
+A model field is a pointer when it is optional or `nullable`, except for
+arrays and objects. An optional field has `omitzero`, so nil leaves it out.
+A required `nullable` field has no `omitzero`, so nil sends `null`.
+
+A `text/event-stream` operation writes each item as one `data:` line followed
+by a blank line, so every item is one event.
+
+An operation with `x-service-writes-stream: true` lets the service write the
+stream itself, for example to send event IDs. Its service method takes the
+path, header, body and query parameters like any other operation, and returns
+only an `error`. It returns an error only before it writes anything; the
+template then gives the error to the `resp` hook with status 500, so that an
+early failure becomes a normal error response.
 
 ### Text helpers
 
