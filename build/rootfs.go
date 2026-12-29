@@ -510,6 +510,9 @@ func (b Builder) packRootfs(ctx context.Context, opts BuildOpts, part string, sr
 	return imgs, nil
 }
 
+// layerDownloads is the most layers that the conversion of a registry image downloads at a time.
+const layerDownloads = 5
+
 // buildRootfsOCI loads an OCI image and builds a rootfs from it for each
 // requested platform. A Unikraft image gives its initrd as it is, and image-spec
 // converts a regular OCI image, which runs on the Docker runtime, to a rootfs.
@@ -527,6 +530,19 @@ func (b Builder) buildRootfsOCI(ctx context.Context, opts BuildOpts, part string
 	// The conversion of a regular image writes the format that the build asks for.
 	cpio := cmp.Or(opts.Rootfs.Format, defaultRootfsFormat(opts)) == kraftfile.FsTypeCpio
 	write := func(ctx context.Context, dst *os.File, layers []mergefs.Layer, mopts ...mergefs.Option) error {
+		if uri.Scheme == schemes.OCI {
+			// A registry sends the layers, so download the next layers during the merge.
+			opens := make([]func() (io.ReadCloser, error), len(layers))
+			for i, l := range layers {
+				opens[i] = l
+			}
+			opens, stop := imagespec.FetchAhead(ctx, b.TempDir, layerDownloads, opens)
+			defer stop()
+			layers = make([]mergefs.Layer, len(opens))
+			for i, open := range opens {
+				layers[i] = open
+			}
+		}
 		var err error
 		if cpio {
 			err = mergefs.CPIO(ctx, dst, layers, mopts...)
