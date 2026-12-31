@@ -20,6 +20,10 @@ on:
         description: Client ID of a GitHub App to mint a token from, instead of using gh_pat
         type: string
         required: false
+      sts_identity:
+        description: octo-sts identity to mint a token from, when neither gh_pat nor the App is set
+        type: string
+        required: false
     secrets:
       gh_pat:
         description: GitHub PAT for accessing private repositories, instead of GITHUB_TOKEN
@@ -37,6 +41,9 @@ concurrency:
 jobs:
   go:
     runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -46,10 +53,11 @@ jobs:
       - name: Setup go
         uses: unikraft-cloud/x/.github/actions/setup-go@prod-staging
         with:
-          # Without gh_pat or an App, GITHUB_TOKEN still reads the caller's own modules.
-          gh_pat: ${{ secrets.gh_pat || (inputs.gh_client_id == '' && github.token || '') }}
+          # Without gh_pat, an App or an identity, GITHUB_TOKEN still reads the caller's own modules.
+          gh_pat: ${{ secrets.gh_pat || (inputs.gh_client_id == '' && inputs.sts_identity == '' && github.token || '') }}
           gh_client_id: ${{ inputs.gh_client_id }}
           gh_private_key: ${{ secrets.gh_private_key }}
+          sts_identity: ${{ inputs.sts_identity }}
           goprivate: ${{ inputs.goprivate }}
 
       - name: Run checks
