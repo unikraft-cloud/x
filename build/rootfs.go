@@ -24,7 +24,6 @@ import (
 
 	"github.com/containerd/errdefs"
 	"github.com/containerd/platforms"
-	distref "github.com/distribution/reference"
 	"github.com/moby/buildkit/client"
 	"github.com/moby/buildkit/client/llb"
 	"github.com/moby/buildkit/exporter/containerimage/exptypes"
@@ -922,7 +921,7 @@ func applyBuildOpts(attrs map[string]string, localDirs map[string]string, inputs
 	}
 
 	for name, src := range opts.Contexts {
-		name, err := contextName(name)
+		name, err := buildflags.NormalizeContextName(name)
 		if err != nil {
 			return err
 		}
@@ -941,8 +940,26 @@ func applyBuildOpts(attrs map[string]string, localDirs map[string]string, inputs
 				return fmt.Errorf("the session source of context %q needs a name", name)
 			}
 			attrs["context:"+name] = "local:" + src.Name
+		case FrontendSource:
+			if err := validateFrontendContextRef(src.Ref); err != nil {
+				return fmt.Errorf("context %q: %w", name, err)
+			}
+			attrs["context:"+name] = src.Ref
 		default:
 			return fmt.Errorf("unsupported source %T of context %q", src, name)
+		}
+	}
+
+	if len(opts.Contexts) > 0 {
+		// As buildx does, request context forwarding for every named context,
+		// including local and LLB inputs, without dropping other capabilities.
+		const cap = "moby.buildkit.frontend.contexts+forward"
+		caps := attrs["frontend.caps"]
+		if !slices.Contains(strings.Split(caps, ","), cap) {
+			if caps != "" {
+				caps += ","
+			}
+			attrs["frontend.caps"] = caps + cap
 		}
 	}
 
@@ -967,21 +984,6 @@ func applyBuildOpts(attrs map[string]string, localDirs map[string]string, inputs
 	}
 
 	return addBuildSessions(sessions, opts)
-}
-
-// contextName returns name as the frontend finds a context: the familiar
-// name of an image reference without the latest tag, as buildx gives it.
-func contextName(name string) (string, error) {
-	named, err := distref.ParseNormalizedNamed(name)
-	if err != nil {
-		return "", fmt.Errorf("invalid context name %q: %w", name, err)
-	}
-	familiar := strings.TrimSuffix(distref.FamiliarString(named), ":latest")
-	// The context and dockerfile names are the frontend's own inputs.
-	if familiar == "context" || familiar == "dockerfile" {
-		return "", fmt.Errorf("invalid context name %q", name)
-	}
-	return familiar, nil
 }
 
 // addBuildSessions adds the secret and SSH providers of opts to sessions.
