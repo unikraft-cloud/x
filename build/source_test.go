@@ -177,6 +177,35 @@ func requireSameState(t *testing.T, want, got llb.State) {
 	require.Equal(t, wantDef.Def, gotDef.Def)
 }
 
+func TestApplyBuildOptsFrontendContexts(t *testing.T) {
+	attrs := map[string]string{"frontend.caps": "existing+forward"}
+	localDirs := map[string]string{}
+	inputs := map[string]llb.State{}
+	remote := "docker-image://busybox:latest"
+
+	err := applyBuildOpts(attrs, localDirs, inputs, new([]session.Attachable), BuildOpts{
+		Rootfs: FSOpts{Path: filepath.Join(t.TempDir(), "Dockerfile")},
+		Contexts: map[string]Source{
+			"base": FrontendSource{Ref: remote},
+		},
+	})
+	require.NoError(t, err)
+	require.Equal(t, remote, attrs["context:base"])
+	require.Equal(t, "existing+forward,moby.buildkit.frontend.contexts+forward", attrs["frontend.caps"])
+	require.NotContains(t, localDirs, "base")
+	require.NotContains(t, inputs, "base")
+
+	for _, ref := range []string{"", "local:context", "input:dockerfile"} {
+		t.Run(ref, func(t *testing.T) {
+			err := applyBuildOpts(map[string]string{}, map[string]string{}, map[string]llb.State{}, new([]session.Attachable), BuildOpts{
+				Rootfs:   FSOpts{Path: filepath.Join(t.TempDir(), "Dockerfile")},
+				Contexts: map[string]Source{"base": FrontendSource{Ref: ref}},
+			})
+			require.ErrorContains(t, err, "unsupported frontend build context reference")
+		})
+	}
+}
+
 func TestApplyBuildOptsContexts(t *testing.T) {
 	st := llb.Git("https://example.com/repo.git", "")
 	files := llb.Git("https://example.com/files.git", "")
@@ -195,6 +224,7 @@ func TestApplyBuildOptsContexts(t *testing.T) {
 			},
 		})
 		require.NoError(t, err)
+		require.Equal(t, "moby.buildkit.frontend.contexts+forward", attrs["frontend.caps"])
 		require.Equal(t, "input:files", attrs["context:files"])
 		require.Equal(t, files.Output(), inputs["files"].Output())
 		require.Equal(t, "local:base", attrs["context:base"])

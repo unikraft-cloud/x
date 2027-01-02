@@ -13,6 +13,7 @@ import (
 	"runtime"
 	"strings"
 
+	distref "github.com/distribution/reference"
 	"github.com/moby/buildkit/session"
 	"github.com/moby/buildkit/session/secrets/secretsprovider"
 	"github.com/moby/buildkit/session/sshforward/sshprovider"
@@ -163,4 +164,44 @@ func CreateSSH(ssh []*SSH) (session.Attachable, error) {
 		configs = append(configs, cfg)
 	}
 	return sshprovider.NewSSHAgentProvider(configs)
+}
+
+// NormalizeContextName returns the name the Dockerfile frontend uses to look
+// up a named context. The primary context and Dockerfile names are reserved.
+func NormalizeContextName(name string) (string, error) {
+	named, err := distref.ParseNormalizedNamed(name)
+	if err != nil {
+		return "", fmt.Errorf("invalid context name %q: %w", name, err)
+	}
+	familiar := strings.TrimSuffix(distref.FamiliarString(named), ":latest")
+	if familiar == "context" || familiar == "dockerfile" {
+		return "", fmt.Errorf("invalid context name %q", name)
+	}
+	return familiar, nil
+}
+
+// ParseContextNames parses name=source flags, rejecting duplicate names after
+// normalization. The source is left intact for the build package to resolve.
+func ParseContextNames(values []string) (map[string]string, error) {
+	if len(values) == 0 {
+		return nil, nil
+	}
+	contexts := make(map[string]string, len(values))
+	originalNames := make(map[string]string, len(values))
+	for _, value := range values {
+		name, source, ok := strings.Cut(value, "=")
+		if !ok || name == "" || source == "" {
+			return nil, fmt.Errorf("invalid build context: expected name=value")
+		}
+		normalized, err := NormalizeContextName(name)
+		if err != nil {
+			return nil, err
+		}
+		if previous, exists := originalNames[normalized]; exists {
+			return nil, fmt.Errorf("duplicate context name %q (also specified as %q)", name, previous)
+		}
+		originalNames[normalized] = name
+		contexts[normalized] = source
+	}
+	return contexts, nil
 }
